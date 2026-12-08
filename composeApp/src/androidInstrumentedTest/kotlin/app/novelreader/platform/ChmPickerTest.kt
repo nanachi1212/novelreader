@@ -29,7 +29,7 @@ class ChmPickerTest {
             device.rootInActiveWindow?.let { root ->
                 val current = nodes(root).filter { it.isVisibleToUser }.toList()
                 current.firstOrNull(match)?.let { return it }
-                visible = current.mapNotNull { (it.text ?: it.contentDescription)?.toString() }
+                visible = current.flatMap { listOfNotNull(it.text, it.contentDescription) }.map { it.toString() }
             }
             SystemClock.sleep(200)
         } while (SystemClock.elapsedRealtime() < deadline)
@@ -38,22 +38,38 @@ class ChmPickerTest {
 
     private fun tap(node: AccessibilityNodeInfo) {
         val bounds = Rect().also(node::getBoundsInScreen)
+        tap(bounds.centerX(), bounds.centerY())
+    }
+
+    private fun tap(x: Int, y: Int) {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(
-            device.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}")
+            device.executeShellCommand("input tap $x $y")
         ).use { it.readBytes() }
     }
 
     @Test fun selectChmWithUnrecognizedMimeFromSystemPicker() {
         if (Build.VERSION.SDK_INT >= 33) device.grantRuntimePermission(
             "app.novelreader", Manifest.permission.POST_NOTIFICATIONS)
-        ActivityScenario.launch(MainActivity::class.java).use {
-            tap(find("import book") { it.text?.toString() == "匯入書籍" })
-            tap(find("picker navigation drawer") {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            find("bookshelf") { it.text?.contains("點「匯入書籍」") == true }
+            // Some Compose versions omit the extended FAB in the accessibility tree.
+            // Tap its visible bottom-end position inside the activity's system insets.
+            var x = 0
+            var y = 0
+            scenario.onActivity { activity ->
+                val view = activity.window.decorView
+                val frame = Rect().also(view::getWindowVisibleDisplayFrame)
+                val dp = view.resources.displayMetrics.density
+                x = frame.right - (72 * dp).toInt()
+                y = frame.bottom - (44 * dp).toInt()
+            }
+            tap(x, y)
+            val navigation = find("picker navigation drawer") {
                 it.packageName.toString().endsWith(".documentsui") &&
-                    it.className == "android.widget.ImageButton" && it.isClickable &&
-                    (it.contentDescription.toString().contains("root", true) ||
-                        it.contentDescription.toString().contains("navigation", true))
-            })
+                    (it.text?.toString() == "CHM picker test" ||
+                        (it.className == "android.widget.ImageButton" && it.isClickable))
+            }
+            if (navigation.text?.toString() != "CHM picker test") tap(navigation)
             tap(find("test book provider") { it.text?.toString() == "CHM picker test" })
             val book = find("CHM file") { it.text?.toString() == "PickerSample.chm" }
             assertTrue("System picker disabled the CHM", book.isEnabled)
