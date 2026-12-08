@@ -36,6 +36,11 @@ data class AppFont(
 data class FolderBook(val source: BookSource, val folder: String?)
 
 interface Platform {
+    fun indexPdf(file: File, content: File, progress: (Float) -> Unit): app.novelreader.core.io.Transcoder.Result =
+        throw IllegalArgumentException("此平台未提供 PDF 閱讀")
+
+    @androidx.compose.runtime.Composable
+    fun OriginalPage(directory: File, format: app.novelreader.core.model.BookFormat, page: Int, navigate: (Int) -> Unit) {}
     val isDesktop: Boolean
     /** app 私有資料目錄（desktop: %APPDATA%\NovelReader；android: filesDir） */
     val appDataDir: File

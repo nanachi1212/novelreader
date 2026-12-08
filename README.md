@@ -2,6 +2,8 @@
 
 Windows + Android 雙平台小說閱讀器（Compose Multiplatform）。專為中文本地小說設計：
 
+Android v1.5.0 可從原有書架匯入 TXT、EPUB、PDF、CHM 和 Markdown。章節、書籤、搜尋與朗讀沿用同一個閱讀介面。閱讀後三種格式時，點畫面中央再點「原頁」，可查看 PDF 的排版與圖片、CHM 的內嵌圖文或 Markdown 的格式。PDF 的文字擷取需要 Android 15 以上及文件本身的文字層。掃描頁可看原頁，目前未提供 OCR。
+
 - **編碼自動偵測**：UTF-8 / UTF-16 / GBK / Big5 自動判斷，永不亂碼
 - **TXT / EPUB 匯入**：EPUB 會解析目錄、正文與封面；桌面版可從 zip / rar / 7z 批次匯入
 - **章節目錄**：匯入時自動解析「第X章」、序章、番外、Chapter N 等標題，點目錄直接跳轉

@@ -179,19 +179,29 @@ object Transcoder {
         chapters: List<Pair<String, List<String>>>,
         outFile: File,
         onProgress: (Float) -> Unit = {},
+    ): Result = writeSections(chapters.size, outFile, onProgress, splitLong = true) { chapters[it] }
+
+    /** Pull one chapter at a time. Original-view documents keep one index per source page. */
+    fun writeSections(
+        count: Int,
+        outFile: File,
+        onProgress: (Float) -> Unit,
+        splitLong: Boolean = false,
+        section: (Int) -> Pair<String, List<String>>,
     ): Result {
+        require(count > 0) { "文件沒有可閱讀的章節" }
         data class Span(val title: String, val start: Long)
 
         val spans = ArrayList<Span>()
         var outOffset = 0L
-        val total = chapters.size.coerceAtLeast(1)
+        val total = count
 
         outFile.parentFile?.mkdirs()
         val tmpFile = File(outFile.parentFile, outFile.name + ".tmp")
 
         BufferedOutputStream(FileOutputStream(tmpFile), 128 * 1024).use { out ->
-            for ((ci, pair) in chapters.withIndex()) {
-                val (title, paragraphs) = pair
+            for (ci in 0 until count) {
+                val (title, paragraphs) = section(ci)
                 spans.add(Span(title, outOffset))
                 var lastCut = outOffset
                 var cont = 2
@@ -200,7 +210,7 @@ object Transcoder {
                     out.write(bytes)
                     out.write('\n'.code)
                     outOffset += bytes.size + 1
-                    if (outOffset - lastCut > MAX_CHAPTER_BYTES) {
+                    if (splitLong && outOffset - lastCut > MAX_CHAPTER_BYTES) {
                         spans.add(Span("$title（續$cont）", outOffset))
                         lastCut = outOffset
                         cont++

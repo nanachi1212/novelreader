@@ -13,6 +13,7 @@ import app.novelreader.ui.Screen
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.last
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -22,6 +23,26 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class AppStateBehaviorTest {
+    @Test
+    fun fiveFormatImportPreservesLegacyShelfAndProgress() = runBlocking {
+        val root = createTempDirectory("legacy-shelf-").toFile()
+        try {
+            File(root, "library.json").writeText("""{"books":[{"fingerprint":"old","title":"舊書","fileName":"old.txt","sourceUri":"mem://old","tags":["珍藏"]}]}""")
+            val old = File(root, "books/old").apply { mkdirs() }
+            File(old, "content.txt").writeText("舊書正文")
+            File(old, "chapters.json").writeText("""[{"index":0,"title":"開始","byteStart":0,"byteEnd":12}]""")
+            val record = """{"progress":{"fingerprint":"old","paragraphIndex":3},"bookmarks":[{"id":"mark","fingerprint":"old","chapterIndex":0,"paragraphIndex":3,"excerpt":"書籤","createdAt":1,"deviceId":"舊手機"}]}"""
+            File(old, "book.json").writeText(record)
+            val state = AppState(TestPlatform(root))
+            state.init()
+            val result = state.repository.import(BytesSource("# 章名\n內文".toByteArray(), "notes.md")).last()
+            assertIs<app.novelreader.data.BookRepository.ImportState.Done>(result)
+            val library = state.stores.loadLibrary()
+            assertEquals(listOf("珍藏"), library.books.single { it.fingerprint == "old" }.tags)
+            assertEquals(app.novelreader.core.model.BookFormat.MARKDOWN, library.books.last().format)
+            assertEquals(record, File(old, "book.json").readText())
+        } finally { root.deleteRecursively() }
+    }
     private class TestPlatform(override val appDataDir: File) : Platform {
         override val isDesktop = true
         override suspend fun pickBookFile(): BookSource? = null

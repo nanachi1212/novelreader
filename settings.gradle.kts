@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "NovelReader"
 include(":composeApp")
+include(":chm")

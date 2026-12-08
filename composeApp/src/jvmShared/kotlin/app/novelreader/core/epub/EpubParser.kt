@@ -218,7 +218,7 @@ object EpubParser {
 
     // ---- 正文抽取：保留段落換行，去除標籤 ----
 
-    private fun extractParagraphs(body: Element): List<String> {
+    internal fun extractParagraphs(body: Element): List<String> {
         val sb = StringBuilder()
         body.traverse(object : NodeVisitor {
             override fun head(node: Node, depth: Int) {

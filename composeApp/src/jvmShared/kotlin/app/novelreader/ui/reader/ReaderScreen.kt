@@ -99,6 +99,7 @@ fun ReaderScreen(state: AppState, meta: BookMeta) {
     var pendingScrollTo by remember { mutableStateOf<Int?>(null) }
     var chapterLoadTick by remember { mutableStateOf(0) }
     var chromeVisible by remember { mutableStateOf(false) }
+    var showOriginal by remember(meta.fingerprint) { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showEncodingDialog by remember { mutableStateOf(false) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
@@ -677,6 +678,15 @@ fun ReaderScreen(state: AppState, meta: BookMeta) {
                                 maxLines = 1,
                             )
                         }
+                        if (!state.platform.isDesktop && meta.format in setOf(
+                            app.novelreader.core.model.BookFormat.TXT, app.novelreader.core.model.BookFormat.MARKDOWN)) {
+                            TextButton(onClick = { showEncodingDialog = true }) { Text("編碼") }
+                        }
+                        if (!state.platform.isDesktop && meta.format in setOf(
+                            app.novelreader.core.model.BookFormat.PDF, app.novelreader.core.model.BookFormat.CHM,
+                            app.novelreader.core.model.BookFormat.MARKDOWN)) {
+                            TextButton(onClick = { showOriginal = true }) { Text("原頁") }
+                        }
                         Text(
                             "${ch.index + 1} / ${ld?.chapters?.size ?: 0}",
                             style = MaterialTheme.typography.labelMedium,
@@ -827,6 +837,24 @@ fun ReaderScreen(state: AppState, meta: BookMeta) {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (showOriginal && ch != null) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showOriginal = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(modifier = Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { showOriginal = false }) { Text("回正文") }
+                        TextButton(enabled = ch.index > 0, onClick = { openChapter(ch.index - 1) }) { Text("上一頁") }
+                        Text("${ch.index + 1} / ${ld?.chapters?.size ?: 0}")
+                        TextButton(enabled = ch.index + 1 < (ld?.chapters?.size ?: 0),
+                            onClick = { openChapter(ch.index + 1) }) { Text("下一頁") }
+                    }
+                    state.platform.OriginalPage(state.stores.booksDir(meta.fingerprint), meta.format, ch.index) { openChapter(it) }
                 }
             }
         }

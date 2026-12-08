@@ -52,10 +52,28 @@ class BookRepository(
                 return@channelFlow
             }
 
-            val isEpub = source.displayName.substringAfterLast('.', "").equals("epub", ignoreCase = true)
+            val format = BookFormat.fromName(source.displayName)
+                ?: throw IllegalArgumentException("不支援的文件格式：${source.displayName}")
 
-            val (result, coverSaved) = if (isEpub) {
+            val (result, coverSaved) = if (format == BookFormat.EPUB) {
                 importEpub(source, fingerprint) { fraction -> trySend(ImportState.Progress(fraction)) }
+            } else if (format != BookFormat.TXT) {
+                val content = stores.contentFile(fingerprint)
+                val temp = stores.newTempFile(".document")
+                try {
+                    source.open().use { input -> temp.outputStream().use(input::copyTo) }
+                    val progress: (Float) -> Unit = { trySend(ImportState.Progress(it)) }
+                    val result = when (format) {
+                        BookFormat.PDF -> platform.indexPdf(temp, content, progress)
+                        BookFormat.CHM -> app.novelreader.core.document.DocumentParser.chm(temp, content, progress)
+                        BookFormat.MARKDOWN -> app.novelreader.core.document.DocumentParser.markdown(temp, content, forcedCharsetName, progress)
+                        else -> error("不支援的格式")
+                    }
+                    if (format != BookFormat.MARKDOWN) java.nio.file.Files.move(temp.toPath(),
+                        java.io.File(content.parentFile, "original.${format.name.lowercase()}").toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    result to false
+                } finally { temp.delete() }
             } else {
                 val forced = forcedCharsetName
                     ?.takeUnless { it == "AUTO" }
@@ -74,7 +92,7 @@ class BookRepository(
                 title = existing?.title ?: source.displayName.substringBeforeLast('.'),
                 fileName = source.displayName,
                 sourceUri = source.uriOrPath,
-                format = if (isEpub) BookFormat.EPUB else BookFormat.TXT,
+                format = format,
                 charset = result.charsetName,
                 fileSize = source.sizeBytes,
                 importedAt = existing?.importedAt ?: System.currentTimeMillis(),

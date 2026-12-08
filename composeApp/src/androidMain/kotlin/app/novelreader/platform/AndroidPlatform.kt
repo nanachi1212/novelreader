@@ -29,6 +29,14 @@ class AndroidPlatform(
 
     override val isDesktop = false
 
+    override fun indexPdf(file: File, content: File, progress: (Float) -> Unit) =
+        indexAndroidPdf(file, content, progress)
+
+    @androidx.compose.runtime.Composable
+    override fun OriginalPage(directory: File, format: app.novelreader.core.model.BookFormat, page: Int, navigate: (Int) -> Unit) {
+        AndroidOriginalPage(directory, format, page, navigate)
+    }
+
     override val appDataDir: File get() = activity.filesDir
 
     override val tts: app.novelreader.tts.TtsEngine by lazy {
@@ -98,7 +106,7 @@ class AndroidPlatform(
                     when {
                         name.startsWith(".") -> {}
                         c.getString(2) == Document.MIME_TYPE_DIR -> walk(id)
-                        name.endsWith(".txt", ignoreCase = true) || name.endsWith(".epub", ignoreCase = true) ->
+                        app.novelreader.core.model.BookFormat.fromName(name) != null ->
                             books += SafBookSource(activity, DocumentsContract.buildDocumentUriUsingTree(tree, id))
                     }
                 }
@@ -179,12 +187,21 @@ class SafBookSource(
 ) : BookSource {
 
     override val displayName: String by lazy {
-        var name = "unknown.txt"
+        var name = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
         activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
             if (idx >= 0 && cursor.moveToFirst()) name = cursor.getString(idx) ?: name
         }
-        name
+        val suffix = when (activity.contentResolver.getType(uri)) {
+            "application/pdf" -> "pdf"
+            "application/epub+zip" -> "epub"
+            "text/plain" -> "txt"
+            "text/markdown", "text/x-markdown" -> "md"
+            "application/vnd.ms-htmlhelp", "application/x-chm", "application/chm" -> "chm"
+            else -> null
+        }
+        if (app.novelreader.core.model.BookFormat.fromName(name) == null && suffix != null)
+            "${name.ifBlank { "文件" }}.$suffix" else name
     }
 
     override val sizeBytes: Long by lazy {

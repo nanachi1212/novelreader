@@ -383,7 +383,7 @@ fun BookshelfScreen(state: AppState) {
                     if (state.platform.isDesktop)
                         "點右下角「匯入書籍」選擇 txt / epub / 壓縮檔，或「匯入資料夾」一次匯入整個資料夾"
                     else
-                        "點右下角「匯入書籍」選擇 txt 或 epub 檔開始閱讀，或到設定開啟「自動匯入下載資料夾」",
+                        "點「匯入書籍」開啟 TXT、EPUB、PDF、CHM 或 Markdown，也可以到設定開啟「自動匯入下載資料夾」。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

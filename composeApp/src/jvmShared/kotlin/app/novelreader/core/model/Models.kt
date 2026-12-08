@@ -2,7 +2,20 @@ package app.novelreader.core.model
 
 import kotlinx.serialization.Serializable
 
-enum class BookFormat { TXT, EPUB }
+enum class BookFormat {
+    TXT, EPUB, PDF, CHM, MARKDOWN;
+
+    companion object {
+        fun fromName(name: String): BookFormat? = when (name.substringAfterLast('.', "").lowercase()) {
+            "txt" -> TXT
+            "epub" -> EPUB
+            "pdf" -> PDF
+            "chm" -> CHM
+            "md", "markdown", "mdown" -> MARKDOWN
+            else -> null
+        }
+    }
+}
 
 enum class AppTheme { SYSTEM, LIGHT, DARK, SEPIA }
 

@@ -33,7 +33,9 @@ class MainActivity : ComponentActivity() {
         platform = AndroidPlatform(
             activity = this,
             launchOpenDocument = {
-                openDocLauncher.launch(arrayOf("text/plain", "application/epub+zip"))
+                openDocLauncher.launch(arrayOf("text/plain", "application/epub+zip", "application/pdf",
+                    "application/vnd.ms-htmlhelp", "application/x-chm", "application/chm",
+                    "application/octet-stream", "text/markdown", "text/x-markdown"))
             },
             launchOpenTree = { initial -> openTreeLauncher.launch(initial) },
         )

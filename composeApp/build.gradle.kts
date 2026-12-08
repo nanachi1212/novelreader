@@ -37,6 +37,9 @@ kotlin {
                 implementation(libs.juniversalchardet)
                 implementation(libs.opencc4j)
                 implementation(libs.jsoup)
+                implementation(project(":chm"))
+                implementation("org.commonmark:commonmark:0.24.0")
+                implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
             }
         }
         val desktopMain by getting {
@@ -47,6 +50,9 @@ kotlin {
                 implementation(libs.juniversalchardet)
                 implementation(libs.opencc4j)
                 implementation(libs.jsoup)
+                implementation(project(":chm"))
+                implementation("org.commonmark:commonmark:0.24.0")
+                implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
                 // 壓縮檔匯入（僅桌面）：zip/7z 用 commons-compress；
                 // xz 是它的 optional 依賴，7z 的 LZMA2 解壓必需，須明列
                 implementation(libs.commons.compress)
@@ -57,6 +63,12 @@ kotlin {
         val desktopTest by getting {
             dependencies {
                 implementation(libs.kotlin.test)
+            }
+        }
+        val androidInstrumentedTest by getting {
+            dependencies {
+                implementation("androidx.test.ext:junit:1.2.1")
+                implementation("androidx.test:runner:1.6.2")
             }
         }
     }
@@ -70,8 +82,9 @@ android {
         applicationId = "app.novelreader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.4.0"
+        versionCode = 18
+        versionName = "1.5.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -126,7 +139,7 @@ compose.desktop {
             outputBaseDir.set(layout.buildDirectory.dir("native-dist"))
             targetFormats(TargetFormat.Msi)
             packageName = "NovelReader"
-            packageVersion = "1.4.0"
+            packageVersion = "1.5.0"
             // jlink 只靜態分析 bytecode 偵測所需模組，Charset.forName() 是執行期字串查找，
             // 偵測不到 jdk.charsets（Big5/GBK 都在這個模組，只有 GB18030 內建在 java.base），
             // 必須手動加，不然打包版永遠無法真正使用 Big5/GBK
