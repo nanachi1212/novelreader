@@ -21,7 +21,7 @@ fun EncodingDialog(
     onDismiss: () -> Unit,
     onReimport: (String) -> Unit,
 ) {
-    val options = listOf("AUTO", "UTF-8", "UTF-16LE", "UTF-16BE", "GB18030", "Big5")
+    val options = app.novelreader.core.detect.CharsetDetector.manualOptions
     var selected by remember { mutableStateOf(currentCharset) }
 
     AlertDialog(
@@ -39,7 +39,7 @@ fun EncodingDialog(
                             selected = selected == opt,
                             onClick = { selected = opt },
                         )
-                        Text(opt, Modifier.padding(start = 8.dp))
+                        Text(if (opt == "AUTO") "自動偵測" else opt, Modifier.padding(start = 8.dp))
                     }
                 }
             }

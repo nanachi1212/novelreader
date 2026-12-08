@@ -39,6 +39,7 @@ data class BookMeta(
     val totalBytes: Long = 0,
     val coverPath: String? = null,
     val tags: List<String> = emptyList(),
+    val chmEncoding: String? = null,
 )
 
 @Serializable

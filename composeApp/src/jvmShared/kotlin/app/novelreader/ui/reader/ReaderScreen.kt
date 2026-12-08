@@ -89,7 +89,7 @@ import kotlin.math.roundToInt
 
 @OptIn(FlowPreview::class)
 @Composable
-fun ReaderScreen(state: AppState, meta: BookMeta) {
+fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val settings = state.settings
 
@@ -339,8 +339,8 @@ fun ReaderScreen(state: AppState, meta: BookMeta) {
 
     // 開書：載章節索引 + 進度（先讀本機/同步合併），跳到上次位置
     LaunchedEffect(meta.fingerprint) {
-        val chapters = state.stores.loadChapters(meta.fingerprint) ?: emptyList()
-        val ld = ChapterLoader(state.stores.contentFile(meta.fingerprint), chapters).apply {
+        val chapters = state.stores.loadChapters(meta) ?: emptyList()
+        val ld = ChapterLoader(java.io.File(state.stores.readingDir(meta), "content.txt"), chapters).apply {
             transform = if (settings.s2tEnabled) { s -> ChineseConvert.toTraditional(s) } else null
         }
         loader = ld
@@ -679,7 +679,7 @@ fun ReaderScreen(state: AppState, meta: BookMeta) {
                             )
                         }
                         if (!state.platform.isDesktop && meta.format in setOf(
-                            app.novelreader.core.model.BookFormat.TXT, app.novelreader.core.model.BookFormat.MARKDOWN)) {
+                            app.novelreader.core.model.BookFormat.TXT, app.novelreader.core.model.BookFormat.CHM, app.novelreader.core.model.BookFormat.MARKDOWN)) {
                             TextButton(onClick = { showEncodingDialog = true }) { Text("編碼") }
                         }
                         if (!state.platform.isDesktop && meta.format in setOf(
@@ -854,7 +854,7 @@ fun ReaderScreen(state: AppState, meta: BookMeta) {
                         TextButton(enabled = ch.index + 1 < (ld?.chapters?.size ?: 0),
                             onClick = { openChapter(ch.index + 1) }) { Text("下一頁") }
                     }
-                    state.platform.OriginalPage(state.stores.booksDir(meta.fingerprint), meta.format, ch.index) { openChapter(it) }
+                    state.platform.OriginalPage(state.stores.booksDir(meta.fingerprint), meta, ch.index) { openChapter(it) }
                 }
             }
         }
@@ -922,16 +922,13 @@ fun ReaderScreen(state: AppState, meta: BookMeta) {
 
     if (showEncodingDialog) {
         EncodingDialog(
-            currentCharset = meta.charset,
+            currentCharset = meta.chmEncoding ?: meta.charset,
             onDismiss = { showEncodingDialog = false },
             onReimport = { charset ->
                 scope.launch {
-                    state.repository.reimportWithCharset(meta, charset).collect { st ->
-                        if (st is app.novelreader.data.BookRepository.ImportState.Done) {
-                            state.refreshLibrary()
-                            showEncodingDialog = false
-                        }
-                    }
+                    state.flushNow()
+                    showEncodingDialog = false
+                    changeEncoding(charset)
                 }
             },
         )

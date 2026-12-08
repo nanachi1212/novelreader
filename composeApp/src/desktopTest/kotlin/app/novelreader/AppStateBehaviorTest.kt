@@ -43,6 +43,37 @@ class AppStateBehaviorTest {
             assertEquals(record, File(old, "book.json").readText())
         } finally { root.deleteRecursively() }
     }
+    @Test fun legacyChmRebuildUsesSavedArchiveAndKeepsBookmarksAndChapterOrder() = runBlocking {
+        val root = createTempDirectory("legacy-chm").toFile()
+        try {
+            val state = AppState(TestPlatform(root))
+            val old = BookMeta("chm-old", "混合", "mixed.chm", "missing",
+                format = app.novelreader.core.model.BookFormat.CHM, tags = listOf("書架"))
+            val dir = state.stores.booksDir(old.fingerprint).apply { mkdirs() }
+            val archive = File(dir, "original.chm")
+            archive.writeBytes(javaClass.getResourceAsStream("/documents/mixed.chm")!!.use { it.readBytes() })
+            File(dir, "topics.txt").writeText("/a.htm\n/b.htm\n/c.htm\n")
+            File(dir, "content.txt").writeText("舊版亂碼")
+            File(dir, "chapters.json").writeText("[]")
+            val record = """{"progress":{"fingerprint":"chm-old","chapterIndex":1},"bookmarks":[{"id":"mark","fingerprint":"chm-old","chapterIndex":1,"paragraphIndex":0,"excerpt":"書籤","createdAt":1,"deviceId":"手機"}]}"""
+            File(dir, "book.json").writeText(record)
+            state.stores.saveLibrary(Library(listOf(old)))
+            state.init()
+            val fixed = assertIs<app.novelreader.data.BookRepository.ImportState.Done>(
+                state.repository.reimportWithCharset(old, "AUTO").last()).meta
+            assertEquals(listOf("第二章", "第一章", "第三章"), state.stores.loadChapters(fixed)!!.map { it.title })
+            val corrected = File(state.stores.readingDir(fixed), "content.txt").readText()
+            for (word in listOf("閱讀測試正文", "歡迎光臨正文", "傳統中文正文")) assertTrue(word in corrected)
+            val forced = assertIs<app.novelreader.data.BookRepository.ImportState.Done>(
+                state.repository.reimportWithCharset(fixed, "Big5").last()).meta
+            assertEquals("Big5", state.stores.repairLibrary().books.single().chmEncoding)
+            assertEquals(old.tags, forced.tags)
+            assertEquals(record, File(dir, "book.json").readText())
+            assertEquals(fixed, assertIs<app.novelreader.data.BookRepository.ImportState.Done>(
+                state.repository.reimportWithCharset(forced, "AUTO").last()).meta)
+        } finally { root.deleteRecursively() }
+    }
+
     private class TestPlatform(override val appDataDir: File) : Platform {
         override val isDesktop = true
         override suspend fun pickBookFile(): BookSource? = null

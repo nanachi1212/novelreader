@@ -13,7 +13,6 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.io.File
 import java.net.URI
-import java.nio.charset.Charset
 import java.util.Locale
 
 object DocumentParser {
@@ -25,19 +24,8 @@ object DocumentParser {
         return ByteArray(buffer.remaining()).also { buffer.get(it) }
     }
 
-    private fun html(book: ChmFile, entry: ChmUnitInfo): Document {
-        val data = bytes(book, entry)
-        val header = String(data, 0, minOf(4096, data.size), Charsets.ISO_8859_1)
-        val declared = Regex("""(?i)charset\s*=\s*['"]?([\w.-]+)""").find(header)?.groupValues?.get(1)
-        val detected = CharsetDetector.detect(data)
-        val charset = when {
-            data.take(3) == listOf(0xef.toByte(), 0xbb.toByte(), 0xbf.toByte()) -> Charsets.UTF_8
-            declared != null -> runCatching { Charset.forName(if (declared.lowercase() in setOf("gb2312", "gbk")) "GB18030" else declared) }.getOrDefault(detected)
-            detected == Charsets.UTF_8 -> detected
-            else -> runCatching { Charset.forName(book.encoding) }.getOrDefault(detected)
-        }
-        return Jsoup.parse(String(data, charset).removePrefix("\uFEFF"))
-    }
+    private fun html(book: ChmFile, entry: ChmUnitInfo, mode: String): Document =
+        Jsoup.parse(ChmText.decode(bytes(book, entry), book.encoding, mode))
 
     fun localPath(base: String, ref: String): String? = runCatching {
         val clean = ref.substringBefore('#').replace('\\', '/').trim()
@@ -45,9 +33,10 @@ object DocumentParser {
         uri.path?.takeIf { uri.scheme == null && uri.authority == null && it.startsWith('/') }
     }.getOrNull()
 
-    fun chm(file: File, out: File, progress: (Float) -> Unit): Transcoder.Result = ChmFile(file.path).use { book ->
+    fun chm(file: File, out: File, mode: String = "AUTO", previousTopics: List<String> = emptyList(),
+            progress: (Float) -> Unit): Transcoder.Result = ChmFile(file.path).use { book ->
         val pages = linkedMapOf<String, ChmUnitInfo>()
-        var contents: ChmUnitInfo? = book.resolveObject(book.topicsFile)
+        var contents: ChmUnitInfo? = book.resolveObject(book.topicsFile) ?: book.resolveObject("/@contents")
         book.enumerate(ChmFile.CHM_ENUMERATE_NORMAL or ChmFile.CHM_ENUMERATE_FILES) { entry ->
             val id = entry.path.lowercase(Locale.ROOT)
             if (id.endsWith(".htm") || id.endsWith(".html") || id.endsWith(".xhtml")) pages[id] = entry
@@ -55,28 +44,30 @@ object DocumentParser {
         }
         val ordered = linkedMapOf<String, String>()
         contents?.let { toc ->
-            for (obj in html(book, toc).select("object")) {
+            for (obj in html(book, toc, mode).select("object")) {
                 val values = obj.select("param").associate { it.attr("name").lowercase(Locale.ROOT) to it.attr("value") }
                 val path = localPath(toc.path, values["local"] ?: continue)?.lowercase(Locale.ROOT) ?: continue
                 if (path in pages) ordered.putIfAbsent(path, values["name"].orEmpty())
             }
         }
         pages.keys.forEach { ordered.putIfAbsent(it, "") }
-        val topics = ordered.toList()
+        val topics = (previousTopics.map { it.lowercase(Locale.ROOT) }.filter { it in pages } + ordered.keys)
+            .distinct().map { it to ordered.getValue(it) }
         val dir = out.parentFile!!
         dir.mkdirs()
         File(dir, "topics.txt").bufferedWriter().use { writer -> topics.forEach { writer.appendLine(pages.getValue(it.first).path) } }
         Transcoder.writeSections(topics.size, out, progress) { i ->
             val (path, label) = topics[i]
-            val doc = html(book, pages.getValue(path))
+            val doc = html(book, pages.getValue(path), mode)
             val title = label.ifBlank { doc.title().ifBlank { doc.selectFirst("h1,h2")?.text().orEmpty().ifBlank { path.substringAfterLast('/') } } }
             title to paragraphs(doc)
-        }
+        }.copy(charsetName = mode)
     }
 
-    fun chapterHtml(book: ChmFile, path: String): String {
-        val doc = html(book, requireNotNull(book.resolveObject(path)))
-        doc.select("script,iframe,frame,object,embed,form,base,meta[http-equiv]").remove()
+    fun chapterHtml(book: ChmFile, path: String, mode: String = "AUTO"): String {
+        val doc = html(book, requireNotNull(book.resolveObject(path)), mode)
+        doc.select("script,iframe,frame,object,embed,form,base,meta[http-equiv],meta[charset]").remove()
+        doc.charset(Charsets.UTF_8)
         return doc.outerHtml()
     }
     private fun paragraphs(doc: Document): List<String> {

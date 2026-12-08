@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.viewinterop.AndroidView
 import app.novelreader.core.document.DocumentParser
 import app.novelreader.core.io.Transcoder
+import app.novelreader.core.model.BookMeta
+import app.novelreader.data.chmIndexDirectory
 import app.novelreader.core.model.BookFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,9 +46,9 @@ internal fun indexAndroidPdf(file: File, content: File, progress: (Float) -> Uni
     }
 
 @Composable
-internal fun AndroidOriginalPage(directory: File, format: BookFormat, page: Int, navigate: (Int) -> Unit) {
-    if (format == BookFormat.PDF) PdfPage(File(directory, "original.pdf"), page)
-    else key(directory, format, page) { HtmlPage(directory, format, page, navigate) }
+internal fun AndroidOriginalPage(directory: File, meta: BookMeta, page: Int, navigate: (Int) -> Unit) {
+    if (meta.format == BookFormat.PDF) PdfPage(File(directory, "original.pdf"), page)
+    else key(directory, meta.chmEncoding, page) { HtmlPage(directory, meta, page, navigate) }
 }
 
 @Composable
@@ -90,21 +92,22 @@ private fun PdfPage(file: File, page: Int) {
 private const val BOOK_HOST = "reader.invalid"
 
 /** WebView loads a chapter, styles and images on different worker threads. */
-private class ChapterResources(private val archive: File) : java.io.Closeable {
+private class ChapterResources(private val archive: File, private val mode: String) : java.io.Closeable {
     private var book: ChmFile? = null
     private var closed = false
     @Synchronized fun read(path: String, html: Boolean): ByteArray? {
         if (closed) return null
         val source = book ?: ChmFile(archive.path).also { book = it }
         val entry = source.resolveObject(path) ?: return null
-        return if (html) DocumentParser.chapterHtml(source, path).toByteArray() else DocumentParser.bytes(source, entry)
+        return if (html) DocumentParser.chapterHtml(source, path, mode).toByteArray() else DocumentParser.bytes(source, entry)
     }
     @Synchronized override fun close() { closed = true; book?.close(); book = null }
 }
 
 @Composable
-private fun HtmlPage(dir: File, format: BookFormat, page: Int, navigate: (Int) -> Unit) {
-    val resources = remember(dir) { ChapterResources(File(dir, "original.chm")) }
+private fun HtmlPage(dir: File, meta: BookMeta, page: Int, navigate: (Int) -> Unit) {
+    val format = meta.format
+    val resources = remember(dir, meta.chmEncoding) { ChapterResources(File(dir, "original.chm"), meta.chmEncoding ?: "AUTO") }
     DisposableEffect(resources) { onDispose { resources.close() } }
     var address by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf("") }
@@ -113,7 +116,7 @@ private fun HtmlPage(dir: File, format: BookFormat, page: Int, navigate: (Int) -
     LaunchedEffect(Unit) {
         try {
             if (format == BookFormat.CHM) {
-                paths = withContext(Dispatchers.IO) { File(dir, "topics.txt").readLines() }
+                paths = withContext(Dispatchers.IO) { File(chmIndexDirectory(dir, meta.chmEncoding), "topics.txt").readLines() }
                 address = URI("https", BOOK_HOST, paths[page], null).toASCIIString()
             } else address = "https://$BOOK_HOST/markdown"
         } catch (e: Exception) { error = e.localizedMessage ?: "無法讀取" }

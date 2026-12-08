@@ -359,6 +359,7 @@ public class ChmFile implements java.io.Closeable {
     }
 
     private void initMiscFiles(String filename) {
+        encoding = EncodingHelper.findEncoding(langIDInItsfHeader);
         try {
             initMiscFilesWithoutCatch();
         } catch (Exception ignored) {
@@ -420,9 +421,23 @@ public class ChmFile implements java.io.Closeable {
         }
 
         buf.getInt();
-        while (buf.hasRemaining()) {
+        // The locale can appear after the strings that it describes.
+        buf.mark();
+        while (buf.remaining() >= 4) {
             int type = buf.getShort();
-            int len = buf.getShort();
+            int len = Short.toUnsignedInt(buf.getShort());
+            if (len > buf.remaining()) break;
+            if (type == 4 && len >= 4) {
+                encoding = EncodingHelper.findEncoding(buf.getInt());
+                break;
+            }
+            buf.position(buf.position() + len);
+        }
+        buf.reset();
+        while (buf.remaining() >= 4) {
+            int type = buf.getShort();
+            int len = Short.toUnsignedInt(buf.getShort());
+            if (len > buf.remaining()) break;
             switch (type) {
                 case 0:
                     topicsFile = "/" + ByteBufferHelper.parseString(buf, len, encoding);

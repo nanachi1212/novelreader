@@ -65,7 +65,8 @@ class BookRepository(
                     val progress: (Float) -> Unit = { trySend(ImportState.Progress(it)) }
                     val result = when (format) {
                         BookFormat.PDF -> platform.indexPdf(temp, content, progress)
-                        BookFormat.CHM -> app.novelreader.core.document.DocumentParser.chm(temp, content, progress)
+                        BookFormat.CHM -> stores.prepareChm(temp, fingerprint,
+                            forcedCharsetName ?: "AUTO", stores.booksDir(fingerprint), progress)
                         BookFormat.MARKDOWN -> app.novelreader.core.document.DocumentParser.markdown(temp, content, forcedCharsetName, progress)
                         else -> error("不支援的格式")
                     }
@@ -85,7 +86,7 @@ class BookRepository(
                 ) { fraction -> trySend(ImportState.Progress(fraction)) }
                 r to false
             }
-            stores.saveChapters(fingerprint, result.chapters)
+            if (format != BookFormat.CHM) stores.saveChapters(fingerprint, result.chapters)
 
             val meta = BookMeta(
                 fingerprint = fingerprint,
@@ -94,6 +95,7 @@ class BookRepository(
                 sourceUri = source.uriOrPath,
                 format = format,
                 charset = result.charsetName,
+                chmEncoding = result.charsetName.takeIf { format == BookFormat.CHM },
                 fileSize = source.sizeBytes,
                 importedAt = existing?.importedAt ?: System.currentTimeMillis(),
                 chapterCount = result.chapters.size,
@@ -121,6 +123,20 @@ class BookRepository(
 
     /** 換編碼重新匯入：進度與書籤都掛在指紋上，不受影響 */
     fun reimportWithCharset(meta: BookMeta, charsetName: String): Flow<ImportState> {
+        if (meta.format == BookFormat.CHM) return channelFlow {
+            try {
+                send(ImportState.Progress(0f))
+                val archive = java.io.File(stores.booksDir(meta.fingerprint), "original.chm")
+                val result = stores.prepareChm(archive, meta.fingerprint, charsetName, stores.readingDir(meta)) {
+                    trySend(ImportState.Progress(it))
+                }
+                send(ImportState.Done(stores.activateChm(meta.fingerprint, result), alreadyExisted = true))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                send(ImportState.Error(e.localizedMessage ?: "無法讀取 CHM"))
+            }
+        }.flowOn(Dispatchers.IO)
         val source = platform.resolveSource(meta.sourceUri)
             ?: return flow { emit(ImportState.Error("找不到原始檔案，請重新匯入")) }
         return import(source, forcedCharsetName = charsetName)

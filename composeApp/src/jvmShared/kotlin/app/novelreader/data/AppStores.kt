@@ -1,5 +1,9 @@
 package app.novelreader.data
 
+import app.novelreader.core.document.ChmText
+import app.novelreader.core.document.DocumentParser
+import app.novelreader.core.io.Transcoder
+import app.novelreader.core.model.BookMeta
 import app.novelreader.core.model.Bookmark
 import app.novelreader.core.model.ChapterIndexEntry
 import app.novelreader.core.model.Library
@@ -30,6 +34,41 @@ class AppStores(private val platform: Platform) {
     }
 
     private val mutex = Mutex()
+    private val chmMutex = Mutex()
+    fun readingDir(meta: BookMeta): File = chmIndexDirectory(booksDir(meta.fingerprint), meta.chmEncoding)
+
+    suspend fun prepareChm(archive: File, fingerprint: String, mode: String, previous: File,
+                           progress: (Float) -> Unit): Transcoder.Result = withContext(Dispatchers.IO) {
+        require(mode in ChmText.modes)
+        chmMutex.withLock {
+            val root = booksDir(fingerprint).apply { mkdirs() }
+            val target = chmIndexDirectory(root, mode)
+            if (target.isDirectory) {
+                val chapters = requireNotNull(readJson<List<ChapterIndexEntry>>(File(target, "chapters.json")))
+                return@withLock Transcoder.Result(chapters, File(target, "content.txt").length(), mode)
+            }
+            val stage = java.nio.file.Files.createTempDirectory(root.toPath(), ".chm-").toFile()
+            try {
+                val topics = File(previous, "topics.txt").takeIf { it.isFile }?.readLines().orEmpty()
+                val result = DocumentParser.chm(archive, File(stage, "content.txt"), mode, topics, progress)
+                writeJson(File(stage, "chapters.json"), result.chapters)
+                java.nio.file.Files.move(stage.toPath(), target.toPath())
+                result
+            } finally { stage.deleteRecursively() }
+        }
+    }
+
+    suspend fun activateChm(fingerprint: String, result: Transcoder.Result): BookMeta = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val library = requireNotNull(readJson<Library>(libraryFile))
+            val current = library.books.first { it.fingerprint == fingerprint }
+            val updated = current.copy(chmEncoding = result.charsetName, charset = result.charsetName,
+                chapterCount = result.chapters.size, totalBytes = result.totalBytes)
+            writeJson(libraryFile, library.copy(books = library.books.map { if (it == current) updated else it }))
+            updated
+        }
+    }
+
     private val root: File get() = platform.appDataDir
 
     fun booksDir(fingerprint: String): File = File(root, "books${File.separator}$fingerprint")
@@ -59,7 +98,7 @@ class AppStores(private val platform: Platform) {
         mutex.withLock {
             val library = readJson<Library>(libraryFile) ?: Library()
             val valid = library.books.filter { meta ->
-                contentFile(meta.fingerprint).isFile && chaptersFile(meta.fingerprint).isFile
+                File(readingDir(meta), "content.txt").isFile && File(readingDir(meta), "chapters.json").isFile
             }
             if (valid.size != library.books.size) writeJson(libraryFile, Library(valid))
             Library(valid)
@@ -84,6 +123,10 @@ class AppStores(private val platform: Platform) {
     }
 
     // ---- 章節索引 ----
+
+    suspend fun loadChapters(meta: BookMeta): List<ChapterIndexEntry>? = withContext(Dispatchers.IO) {
+        mutex.withLock { readJson(File(readingDir(meta), "chapters.json")) }
+    }
 
     suspend fun loadChapters(fingerprint: String): List<ChapterIndexEntry>? =
         withContext(Dispatchers.IO) { mutex.withLock { readJson(chaptersFile(fingerprint)) } }
@@ -173,6 +216,9 @@ class AppStores(private val platform: Platform) {
         }
     }
 }
+
+internal fun chmIndexDirectory(root: File, mode: String?): File =
+    if (mode in ChmText.modes) File(root, "chm-v2-$mode") else root
 
 /** 合併規則：進度取較新；書籤按 id 聯集、同 id 取較新（tombstone 優先於較舊的存活版） */
 fun mergeSyncRecords(a: SyncRecord, b: SyncRecord): SyncRecord {

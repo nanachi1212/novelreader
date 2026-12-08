@@ -40,7 +40,7 @@ interface Platform {
         throw IllegalArgumentException("此平台未提供 PDF 閱讀")
 
     @androidx.compose.runtime.Composable
-    fun OriginalPage(directory: File, format: app.novelreader.core.model.BookFormat, page: Int, navigate: (Int) -> Unit) {}
+    fun OriginalPage(directory: File, meta: app.novelreader.core.model.BookMeta, page: Int, navigate: (Int) -> Unit) {}
     val isDesktop: Boolean
     /** app 私有資料目錄（desktop: %APPDATA%\NovelReader；android: filesDir） */
     val appDataDir: File

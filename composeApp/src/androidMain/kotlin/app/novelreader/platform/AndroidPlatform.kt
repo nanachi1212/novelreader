@@ -33,8 +33,8 @@ class AndroidPlatform(
         indexAndroidPdf(file, content, progress)
 
     @androidx.compose.runtime.Composable
-    override fun OriginalPage(directory: File, format: app.novelreader.core.model.BookFormat, page: Int, navigate: (Int) -> Unit) {
-        AndroidOriginalPage(directory, format, page, navigate)
+    override fun OriginalPage(directory: File, meta: app.novelreader.core.model.BookMeta, page: Int, navigate: (Int) -> Unit) {
+        AndroidOriginalPage(directory, meta, page, navigate)
     }
 
     override val appDataDir: File get() = activity.filesDir

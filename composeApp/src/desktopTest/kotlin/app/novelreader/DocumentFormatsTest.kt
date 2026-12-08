@@ -24,6 +24,16 @@ class DocumentFormatsTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun chineseChmPagesWithoutDeclarations() {
+        val html = "<html><title>這本書的內容與章節</title></html>"
+        for (encoding in listOf("UTF-16LE", "UTF-16BE", "UTF-8", "Big5")) {
+            val bytes = html.toByteArray(charset(encoding))
+            assertEquals(html, app.novelreader.core.document.ChmText.decode(bytes, "Big5", "AUTO"))
+        }
+        val ambiguous = "<p>這本書</p>".toByteArray(charset("Big5"))
+        assertEquals("<p>這本書</p>", app.novelreader.core.document.ChmText.decode(ambiguous, "GBK", "Big5"))
+    }
+
     @Test fun chineseChmContentsImagesAndBodySearch() = runBlocking {
         for ((sample, word) in listOf("big5" to "電腦", "lzx-gbk" to "电脑")) {
             val dir = Files.createTempDirectory("novelreader-chm").toFile()
