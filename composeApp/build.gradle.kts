@@ -76,6 +76,7 @@ kotlin {
 }
 
 android {
+    sourceSets["androidTest"].java.srcDir("src/androidInstrumentedTest/java")
     namespace = "app.novelreader"
     compileSdk = 35
 
@@ -83,8 +84,8 @@ android {
         applicationId = "app.novelreader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.5.1"
+        versionCode = 20
+        versionName = "1.5.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -140,7 +141,7 @@ compose.desktop {
             outputBaseDir.set(layout.buildDirectory.dir("native-dist"))
             targetFormats(TargetFormat.Msi)
             packageName = "NovelReader"
-            packageVersion = "1.5.1"
+            packageVersion = "1.5.2"
             // jlink 只靜態分析 bytecode 偵測所需模組，Charset.forName() 是執行期字串查找，
             // 偵測不到 jdk.charsets（Big5/GBK 都在這個模組，只有 GB18030 內建在 java.base），
             // 必須手動加，不然打包版永遠無法真正使用 Big5/GBK

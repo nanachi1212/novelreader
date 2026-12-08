@@ -33,9 +33,8 @@ class MainActivity : ComponentActivity() {
         platform = AndroidPlatform(
             activity = this,
             launchOpenDocument = {
-                openDocLauncher.launch(arrayOf("text/plain", "application/epub+zip", "application/pdf",
-                    "application/vnd.ms-htmlhelp", "application/x-chm", "application/chm",
-                    "application/octet-stream", "text/markdown", "text/x-markdown"))
+                // 同一個 CHM 在不同檔案提供者可能有不同的 MIME。選取後由匯入流程判斷格式。
+                openDocLauncher.launch(arrayOf("*/*"))
             },
             launchOpenTree = { initial -> openTreeLauncher.launch(initial) },
         )
