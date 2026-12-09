@@ -1,5 +1,7 @@
 # 輕閱 NovelReader
 
+[Android v1.5.1–v1.5.5 更新紀錄](docs/release-notes/)
+
 Windows + Android 雙平台小說閱讀器（Compose Multiplatform）。專為中文本地小說設計：
 
 在三星「我的檔案」點選 CHM，於「開啟方式」選擇「輕閱」，即可將該書加入書架並開啟正文。若系統詢問是否設為預設，可選「永遠」讓後續同類檔案直接開啟。
