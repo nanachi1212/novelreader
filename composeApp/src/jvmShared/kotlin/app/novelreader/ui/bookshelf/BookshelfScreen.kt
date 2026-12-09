@@ -252,9 +252,16 @@ fun BookshelfScreen(state: AppState) {
     /** 資料夾匯入：遞迴掃 txt/epub，第一層子資料夾名自動變成標籤（書架可按標籤篩選） */
     fun startFolderImport() {
         scope.launch {
-            val books = state.platform.pickBookFolder() ?: return@launch
+            val books = try {
+                state.platform.pickBookFolder()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                importState = ImportState.Error(e.localizedMessage ?: "無法讀取資料夾")
+                return@launch
+            } ?: return@launch
             if (books.isEmpty()) {
-                importState = ImportState.Error("資料夾內找不到任何 txt 或 epub 檔案")
+                importState = ImportState.Error("資料夾內沒有支援的書籍格式")
                 return@launch
             }
             batchPicker = books.map { b ->
@@ -356,13 +363,11 @@ fun BookshelfScreen(state: AppState) {
         },
         floatingActionButton = {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (state.platform.isDesktop) {
-                    ExtendedFloatingActionButton(
-                        onClick = { startFolderImport() },
-                        icon = { Icon(vectorResource(Res.drawable.icon_list), contentDescription = null) },
-                        text = { Text("匯入資料夾") },
-                    )
-                }
+                ExtendedFloatingActionButton(
+                    onClick = { startFolderImport() },
+                    icon = { Icon(vectorResource(Res.drawable.icon_list), contentDescription = null) },
+                    text = { Text(if (state.platform.isDesktop) "匯入資料夾" else "從資料夾選書") },
+                )
                 ExtendedFloatingActionButton(
                     onClick = { startImport() },
                     icon = { Icon(vectorResource(Res.drawable.icon_add), contentDescription = null) },
@@ -383,7 +388,7 @@ fun BookshelfScreen(state: AppState) {
                     if (state.platform.isDesktop)
                         "點右下角「匯入書籍」選擇 txt / epub / 壓縮檔，或「匯入資料夾」一次匯入整個資料夾"
                     else
-                        "點「匯入書籍」開啟 TXT、EPUB、PDF、CHM 或 Markdown，也可以到設定開啟「自動匯入下載資料夾」。",
+                        "點「匯入書籍」開啟 TXT、EPUB、PDF、CHM 或 Markdown，若檔案反灰，點「從資料夾選書」，選取檔案所在資料夾後再選書。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -462,11 +467,16 @@ fun BookshelfScreen(state: AppState) {
             entries = items,
             title = "選擇要匯入的書籍（${items.size} 個檔案）",
             confirmLabel = { "匯入（$it 本）" },
+            initiallyChecked = state.platform.isDesktop,
             label = { it.name },
             subtitle = { it.subtitle },
             onConfirm = { selected ->
                 batchPicker = null
-                scope.launch { importBatch(selected) }
+                scope.launch {
+                    if (!state.platform.isDesktop && selected.size == 1) {
+                        selected.single().resolve()?.let { importSingle(it) }
+                    } else importBatch(selected)
+                }
             },
             onDismiss = { batchPicker = null },
         )

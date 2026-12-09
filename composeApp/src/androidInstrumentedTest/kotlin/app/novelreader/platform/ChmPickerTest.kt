@@ -47,11 +47,23 @@ class ChmPickerTest {
         ).use { it.readBytes() }
     }
 
-    @Test fun selectChmWithUnrecognizedMimeFromSystemPicker() {
+    @Test fun selectChmWithUnrecognizedMimeFromSystemPicker() =
+        openDocument("PickerSample.chm", "歡迎光臨正文", folder = false)
+
+    @Test fun selectPdfFromSystemPicker() =
+        openDocument("ReadablePdf.pdf", "Readable PDF page", folder = false)
+
+    @Test fun selectChmInsideReaderAfterFolderGrant() =
+        openDocument("PickerSample.chm", "歡迎光臨正文", folder = true)
+
+    @Test fun selectPdfInsideReaderAfterFolderGrant() =
+        openDocument("ReadablePdf.pdf", "Readable PDF page", folder = true)
+
+    private fun openDocument(name: String, expected: String, folder: Boolean) {
         if (Build.VERSION.SDK_INT >= 33) device.grantRuntimePermission(
             "app.novelreader", Manifest.permission.POST_NOTIFICATIONS)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            find("bookshelf") { it.text?.contains("點「匯入書籍」") == true }
+            find("bookshelf") { it.text?.toString() == "書架" }
             // Some Compose versions omit the extended FAB in the accessibility tree.
             // Tap its visible bottom-end position inside the activity's system insets.
             var x = 0
@@ -61,21 +73,37 @@ class ChmPickerTest {
                 val frame = Rect().also(view::getWindowVisibleDisplayFrame)
                 val dp = view.resources.displayMetrics.density
                 x = frame.right - (72 * dp).toInt()
-                y = frame.bottom - (44 * dp).toInt()
+                y = frame.bottom - ((if (folder) 112 else 44) * dp).toInt()
             }
             tap(x, y)
-            val navigation = find("picker navigation drawer") {
+            // DocumentsUI may reopen the previously visited directory.
+            val entry = find("picker") {
                 it.packageName.toString().endsWith(".documentsui") &&
-                    (it.text?.toString() == "CHM picker test" ||
-                        (it.className == "android.widget.ImageButton" && it.isClickable))
+                    (it.text?.toString() in listOf(name, "電子書", "CHM picker test") ||
+                        it.className == "android.widget.ImageButton" && it.isClickable)
             }
-            if (navigation.text?.toString() != "CHM picker test") tap(navigation)
-            tap(find("test book provider") { it.text?.toString() == "CHM picker test" })
-            val book = find("CHM file") { it.text?.toString() == "PickerSample.chm" }
-            assertTrue("System picker disabled the CHM", book.isEnabled)
+            val current = device.rootInActiveWindow?.let { nodes(it).mapNotNull { n -> n.text?.toString() }.toList() }.orEmpty()
+            if (name !in current) {
+                if ("電子書" !in current) {
+                    if ("CHM picker test" !in current) tap(entry)
+                    tap(find("test provider") { it.text?.toString() == "CHM picker test" })
+                }
+                tap(find("ebook directory") { it.text?.toString() == "電子書" })
+            }
+            if (folder) {
+                tap(find("use this folder") { it.text?.toString().equals("Use this folder", true) })
+                tap(find("confirm access") { it.text?.toString().equals("Allow", true) })
+            }
+            val book = find(name) {
+                val packageName = it.packageName.toString()
+                (if (folder) packageName == "app.novelreader" else packageName.endsWith(".documentsui")) &&
+                    it.text?.contains(name) == true
+            }
+            assertTrue("Disabled file: $name", book.isEnabled)
             tap(book)
-            find("decoded first chapter") {
-                it.packageName == "app.novelreader" && it.text?.contains("歡迎光臨正文") == true
+            if (folder) tap(find("import one book") { it.text?.toString() == "匯入（1 本）" })
+            find("decoded first page") {
+                it.packageName == "app.novelreader" && it.text?.contains(expected) == true
             }
         }
     }

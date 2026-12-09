@@ -19,8 +19,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var appState: AppState
 
     private val openDocLauncher =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            platform.onDocumentPicked(uri)
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            platform.onDocumentPicked(result.data?.data.takeIf { result.resultCode == RESULT_OK })
         }
 
     private val openTreeLauncher =
@@ -33,8 +33,10 @@ class MainActivity : ComponentActivity() {
         platform = AndroidPlatform(
             activity = this,
             launchOpenDocument = {
-                // 同一個 CHM 在不同檔案提供者可能有不同的 MIME。選取後由匯入流程判斷格式。
-                openDocLauncher.launch(arrayOf("*/*"))
+                openDocLauncher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                })
             },
             launchOpenTree = { initial -> openTreeLauncher.launch(initial) },
         )

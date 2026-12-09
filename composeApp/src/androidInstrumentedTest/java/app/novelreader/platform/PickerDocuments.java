@@ -22,11 +22,25 @@ public class PickerDocuments extends DocumentsProvider {
             Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE};
     private static final String TYPE = "application/x-picker-help";
     private File fixture;
+    private File pdf;
 
     @Override public boolean onCreate() {
         fixture = new File(getContext().getCacheDir(), "PickerSample.chm");
         try (InputStream source = getContext().getAssets().open("documents/mixed.chm")) {
             Files.copy(source, fixture.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            pdf = new File(getContext().getCacheDir(), "ReadablePdf.pdf");
+            if (!pdf.exists()) {
+                try (android.graphics.pdf.PdfDocument document = new android.graphics.pdf.PdfDocument();
+                     java.io.OutputStream out = Files.newOutputStream(pdf.toPath())) {
+                    android.graphics.pdf.PdfDocument.Page page = document.startPage(
+                            new android.graphics.pdf.PdfDocument.PageInfo.Builder(500, 400, 1).create());
+                    android.graphics.Paint paint = new android.graphics.Paint();
+                    paint.setTextSize(20);
+                    page.getCanvas().drawText("Readable PDF page", 20, 70, paint);
+                    document.finishPage(page);
+                    document.writeTo(out);
+                }
+            }
             return true;
         } catch (IOException e) { throw new IllegalStateException(e); }
     }
@@ -34,27 +48,43 @@ public class PickerDocuments extends DocumentsProvider {
     @Override public Cursor queryRoots(String[] projection) {
         MatrixCursor cursor = new MatrixCursor(projection == null ? ROOT_COLUMNS : projection);
         cursor.newRow().add(Root.COLUMN_ROOT_ID, "books").add(Root.COLUMN_DOCUMENT_ID, "books")
-                .add(Root.COLUMN_TITLE, "CHM picker test").add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY)
+                .add(Root.COLUMN_TITLE, "CHM picker test").add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY | Root.FLAG_SUPPORTS_IS_CHILD)
                 .add(Root.COLUMN_MIME_TYPES, "*/*");
         return cursor;
     }
 
     @Override public Cursor queryDocument(String id, String[] projection) {
-        boolean root = id.equals("books");
         MatrixCursor cursor = new MatrixCursor(projection == null ? DOC_COLUMNS : projection);
-        cursor.newRow().add(Document.COLUMN_DOCUMENT_ID, id)
-                .add(Document.COLUMN_DISPLAY_NAME, root ? "CHM picker test" : fixture.getName())
-                .add(Document.COLUMN_MIME_TYPE, root ? Document.MIME_TYPE_DIR : TYPE)
-                .add(Document.COLUMN_FLAGS, 0).add(Document.COLUMN_SIZE, root ? null : fixture.length());
+        addDocument(cursor, id);
         return cursor;
     }
 
+    private void addDocument(MatrixCursor cursor, String id) {
+        boolean directory = id.equals("books") || id.equals("shelf");
+        File file = id.equals("pdf") ? pdf : fixture;
+        String name = id.equals("books") ? "CHM picker test" : id.equals("shelf") ? "電子書" : file.getName();
+        cursor.newRow().add(Document.COLUMN_DOCUMENT_ID, id).add(Document.COLUMN_DISPLAY_NAME, name)
+                .add(Document.COLUMN_MIME_TYPE, directory ? Document.MIME_TYPE_DIR : id.equals("pdf") ? "application/pdf" : TYPE)
+                .add(Document.COLUMN_FLAGS, 0).add(Document.COLUMN_SIZE, directory ? null : file.length());
+    }
+
+    @Override public boolean isChildDocument(String parent, String child) {
+        return parent.equals("books") && child.equals("shelf") ||
+                (parent.equals("books") || parent.equals("shelf")) && (child.equals("chm") || child.equals("pdf"));
+    }
+
     @Override public Cursor queryChildDocuments(String parent, String[] projection, String order) {
-        return queryDocument("chm", projection);
+        MatrixCursor cursor = new MatrixCursor(projection == null ? DOC_COLUMNS : projection);
+        if (parent.equals("books")) addDocument(cursor, "shelf");
+        if (parent.equals("shelf")) {
+            addDocument(cursor, "chm");
+            addDocument(cursor, "pdf");
+        }
+        return cursor;
     }
 
     @Override public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal)
             throws FileNotFoundException {
-        return ParcelFileDescriptor.open(fixture, ParcelFileDescriptor.MODE_READ_ONLY);
+        return ParcelFileDescriptor.open(id.equals("pdf") ? pdf : fixture, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 }

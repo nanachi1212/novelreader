@@ -87,35 +87,50 @@ class AndroidPlatform(
     override suspend fun pickScanFolder(): String? =
         pickTree(DOWNLOADER_NOVELS, Intent.FLAG_GRANT_READ_URI_PERMISSION)?.toString()
 
+    override suspend fun pickBookFolder(): List<FolderBook>? {
+        val tree = pickTree(null, Intent.FLAG_GRANT_READ_URI_PERMISSION) ?: return null
+        return withContext(Dispatchers.IO) {
+            readFolder(tree, recursive = false).map { FolderBook(it, null) }
+        }
+    }
+
+    override fun listScanFolder(uriOrPath: String): List<BookSource>? = try {
+        readFolder(Uri.parse(uriOrPath), recursive = true)
+    } catch (_: Exception) {
+        null
+    }
+
     /**
      * 一個資料夾查一次（DocumentFile 每個檔案還要各查一次，截圖資料夾一堆 PNG 時很慢）。
      * 「.」開頭的略過：下載中的檔案在磁碟上叫 .pending-*，還沒寫完。
      */
-    override fun listScanFolder(uriOrPath: String): List<BookSource>? = try {
-        val tree = Uri.parse(uriOrPath)
+    private fun readFolder(tree: Uri, recursive: Boolean): List<BookSource> {
         val books = mutableListOf<BookSource>()
-        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE)
         fun walk(docId: String) {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
             val cursor = activity.contentResolver.query(children, columns, null, null, null)
                 ?: throw java.io.IOException("無法讀取資料夾")
             cursor.use { c ->
+                val idColumn = c.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
+                val nameColumn = c.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)
+                val typeColumn = c.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)
+                val sizeColumn = c.getColumnIndex(Document.COLUMN_SIZE)
                 while (c.moveToNext()) {
-                    val id = c.getString(0)
-                    val name = c.getString(1) ?: continue
+                    val id = c.getString(idColumn)
+                    val name = c.getString(nameColumn) ?: continue
                     when {
                         name.startsWith(".") -> {}
-                        c.getString(2) == Document.MIME_TYPE_DIR -> walk(id)
+                        c.getString(typeColumn) == Document.MIME_TYPE_DIR -> { if (recursive) walk(id) }
                         app.novelreader.core.model.BookFormat.fromName(name) != null ->
-                            books += SafBookSource(activity, DocumentsContract.buildDocumentUriUsingTree(tree, id))
+                            books += SafBookSource(activity, DocumentsContract.buildDocumentUriUsingTree(tree, id),
+                                name, if (sizeColumn < 0 || c.isNull(sizeColumn)) 0L else c.getLong(sizeColumn))
                     }
                 }
             }
         }
         walk(DocumentsContract.getTreeDocumentId(tree))
-        books
-    } catch (_: Exception) {
-        null
+        return books
     }
 
     override fun resolveSource(uriOrPath: String): BookSource? = try {
@@ -184,9 +199,12 @@ class AndroidPlatform(
 class SafBookSource(
     private val activity: ComponentActivity,
     private val uri: Uri,
+    private val listedName: String? = null,
+    private val listedSize: Long? = null,
 ) : BookSource {
 
     override val displayName: String by lazy {
+        listedName?.let { return@lazy it }
         var name = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
         activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -205,6 +223,7 @@ class SafBookSource(
     }
 
     override val sizeBytes: Long by lazy {
+        listedSize?.let { return@lazy it }
         var size = 0L
         activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val idx = cursor.getColumnIndex(OpenableColumns.SIZE)

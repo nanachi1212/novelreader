@@ -48,7 +48,7 @@ interface Platform {
     suspend fun pickBookFile(): BookSource?
     /** 選同步資料夾；取消回傳 null */
     suspend fun pickSyncFolder(): SyncFolder?
-    /** 選一個資料夾並遞迴列出內含 txt/epub；取消或平台不支援回傳 null（目前僅桌面版） */
+    /** 列出所選資料夾的書籍，桌面版包含子資料夾；取消時回傳 null */
     suspend fun pickBookFolder(): List<FolderBook>? = null
     /** 選自動匯入的下載資料夾，回傳給 listScanFolder 用的 URI；取消或平台不支援回傳 null（目前僅 Android） */
     suspend fun pickScanFolder(): String? = null
