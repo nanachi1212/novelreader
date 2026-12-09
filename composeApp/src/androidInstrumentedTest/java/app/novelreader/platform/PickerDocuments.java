@@ -30,8 +30,8 @@ public class PickerDocuments extends DocumentsProvider {
             Files.copy(source, fixture.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             pdf = new File(getContext().getCacheDir(), "ReadablePdf.pdf");
             if (!pdf.exists()) {
-                try (android.graphics.pdf.PdfDocument document = new android.graphics.pdf.PdfDocument();
-                     java.io.OutputStream out = Files.newOutputStream(pdf.toPath())) {
+                android.graphics.pdf.PdfDocument document = new android.graphics.pdf.PdfDocument();
+                try (java.io.OutputStream out = Files.newOutputStream(pdf.toPath())) {
                     android.graphics.pdf.PdfDocument.Page page = document.startPage(
                             new android.graphics.pdf.PdfDocument.PageInfo.Builder(500, 400, 1).create());
                     android.graphics.Paint paint = new android.graphics.Paint();
@@ -39,6 +39,8 @@ public class PickerDocuments extends DocumentsProvider {
                     page.getCanvas().drawText("Readable PDF page", 20, 70, paint);
                     document.finishPage(page);
                     document.writeTo(out);
+                } finally {
+                    document.close();
                 }
             }
             return true;
