@@ -26,9 +26,10 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- 別的 App「開啟」或「分享」TXT／EPUB 給輕閱 -->
+            <!-- 檔案管理員透過 content URI 交付單一文件。 -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
                 <data android:mimeType="text/plain" />
@@ -37,9 +38,40 @@
                 <data android:mimeType="application/vnd.ms-htmlhelp" />
                 <data android:mimeType="application/x-chm" />
                 <data android:mimeType="application/chm" />
+                <data android:mimeType="application/x-ms-chm" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="text/markdown" />
                 <data android:mimeType="text/x-markdown" />
+            </intent-filter>
+            <!-- Keep extension matching scoped on older devices with a simple-glob fallback. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathSuffix=".chm" android:pathPattern=".*\\.chm" />
+                <data android:pathSuffix=".CHM" android:pathPattern=".*\\.CHM" />
+                <data android:pathSuffix=".chM" />
+                <data android:pathSuffix=".cHm" />
+                <data android:pathSuffix=".cHM" />
+                <data android:pathSuffix=".Chm" />
+                <data android:pathSuffix=".ChM" />
+                <data android:pathSuffix=".CHm" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="*" />
+                <data android:pathSuffix=".chm" android:pathPattern=".*\\.chm" />
+                <data android:pathSuffix=".CHM" android:pathPattern=".*\\.CHM" />
+                <data android:pathSuffix=".chM" />
+                <data android:pathSuffix=".cHm" />
+                <data android:pathSuffix=".cHM" />
+                <data android:pathSuffix=".Chm" />
+                <data android:pathSuffix=".ChM" />
+                <data android:pathSuffix=".CHm" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <activity android:name="app.novelreader.platform.ExternalChmSender" android:exported="true" />
         <provider android:name="app.novelreader.platform.PickerDocuments"
             android:authorities="app.novelreader.test.picker"
             android:exported="true" android:grantUriPermissions="true"

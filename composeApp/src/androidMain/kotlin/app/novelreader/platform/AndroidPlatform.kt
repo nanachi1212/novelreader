@@ -201,25 +201,31 @@ class SafBookSource(
     private val uri: Uri,
     private val listedName: String? = null,
     private val listedSize: Long? = null,
+    private val incomingMime: String? = null,
 ) : BookSource {
 
     override val displayName: String by lazy {
         listedName?.let { return@lazy it }
-        var name = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+        val pathName = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+        var name = pathName
         activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (idx >= 0 && cursor.moveToFirst()) name = cursor.getString(idx) ?: name
+            if (idx >= 0 && cursor.moveToFirst()) name = cursor.getString(idx)?.takeIf { it.isNotBlank() } ?: pathName
         }
-        val suffix = when (activity.contentResolver.getType(uri)) {
+        if (app.novelreader.core.model.BookFormat.fromName(name) != null) return@lazy name
+        if (pathName.endsWith(".chm", ignoreCase = true)) return@lazy pathName
+
+        fun suffixFor(type: String?) = when (type?.substringBefore(';')?.lowercase()) {
             "application/pdf" -> "pdf"
             "application/epub+zip" -> "epub"
             "text/plain" -> "txt"
             "text/markdown", "text/x-markdown" -> "md"
-            "application/vnd.ms-htmlhelp", "application/x-chm", "application/chm" -> "chm"
+            "application/vnd.ms-htmlhelp", "application/x-chm", "application/chm", "application/x-ms-chm" -> "chm"
             else -> null
         }
-        if (app.novelreader.core.model.BookFormat.fromName(name) == null && suffix != null)
-            "${name.ifBlank { "文件" }}.$suffix" else name
+        val suffix = suffixFor(incomingMime) ?: suffixFor(activity.contentResolver.getType(uri))
+            ?: "chm".takeIf { open().buffered().use { input -> "ITSF".all { input.read() == it.code } } }
+        if (suffix != null) "${name.ifBlank { "文件" }}.$suffix" else name
     }
 
     override val sizeBytes: Long by lazy {

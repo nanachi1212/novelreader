@@ -1,5 +1,8 @@
 package app.novelreader.platform
 
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.Manifest
 import android.graphics.Rect
 import android.os.Build
@@ -45,6 +48,46 @@ class ChmPickerTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(
             device.executeShellCommand("input tap $x $y")
         ).use { it.readBytes() }
+    }
+
+    @Test fun externalChmAppearsInChooserAndOpensChineseBody() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        if (Build.VERSION.SDK_INT >= 33) device.grantRuntimePermission(
+            context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        context.startActivity(Intent().setClassName(instrumentation.context.packageName,
+            "app.novelreader.platform.ExternalChmSender").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        tap(find("reader in Android chooser") {
+            it.packageName != context.packageName && it.text?.toString() == "輕閱"
+        })
+        try {
+            find("Chinese body from externally granted CHM") {
+                it.packageName == context.packageName && it.text?.contains("測試首頁 Big5") == true
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().forEach { it.finish() }
+            }
+        }
+    }
+
+    @Test fun viewFiltersMatchChmWithoutClaimingOtherExtensions() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun matches(path: String, mime: String?): Boolean {
+            val uri = Uri.Builder().scheme("content").authority("example.files").appendPath(path).build()
+            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+                .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName)
+            return context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                .any { it.activityInfo.name == MainActivity::class.java.name }
+        }
+        assertTrue(matches("17", "application/vnd.ms-htmlhelp"))
+        assertTrue(matches("17", "application/octet-stream"))
+        assertTrue(matches("目錄/規則.2.34.CHM", "application/x-picker-help"))
+        assertTrue(matches("目錄/規則.2.34.chm", null))
+        org.junit.Assert.assertFalse(matches("規則.chm.png", "image/png"))
+        org.junit.Assert.assertFalse(matches("photo.png", null))
     }
 
     @Test fun selectChmWithUnrecognizedMimeFromSystemPicker() =

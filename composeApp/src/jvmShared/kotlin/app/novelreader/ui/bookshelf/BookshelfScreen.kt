@@ -154,7 +154,7 @@ fun BookshelfScreen(state: AppState) {
             snapshotFlow { batchProgress }.first { it == null }
             importSingle(source)
         } finally {
-            state.pendingImport = null
+            if (state.pendingImport === source) state.pendingImport = null
         }
     }
 

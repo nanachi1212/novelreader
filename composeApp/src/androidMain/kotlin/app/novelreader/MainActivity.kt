@@ -59,14 +59,15 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
-    /** 別的 App（例如萬用下載器）用「開啟」或「分享」傳來 TXT／EPUB：走既有匯入並直接開書 */
+    /** 從檔案管理員開啟或分享的文件，匯入後直接顯示正文。 */
     private fun handleIntent(intent: Intent?) {
-        val uri = when (intent?.action) {
+        if (intent == null) return
+        val uri = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
             else -> null
         } ?: return
-        appState.importExternal(SafBookSource(this, uri))
+        appState.importExternal(SafBookSource(this, uri, incomingMime = intent.type))
     }
 
     override fun onStart() {

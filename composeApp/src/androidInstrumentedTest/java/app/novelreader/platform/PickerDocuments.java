@@ -23,11 +23,16 @@ public class PickerDocuments extends DocumentsProvider {
     private static final String TYPE = "application/x-picker-help";
     private File fixture;
     private File pdf;
+    private File externalChm;
 
     @Override public boolean onCreate() {
         fixture = new File(getContext().getCacheDir(), "PickerSample.chm");
         try (InputStream source = getContext().getAssets().open("documents/mixed.chm")) {
             Files.copy(source, fixture.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            externalChm = new File(getContext().getCacheDir(), "external.chm");
+            try (InputStream book = getContext().getAssets().open("documents/big5.chm")) {
+                Files.copy(book, externalChm.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
             pdf = new File(getContext().getCacheDir(), "ReadablePdf.pdf");
             if (!pdf.exists()) {
                 android.graphics.pdf.PdfDocument document = new android.graphics.pdf.PdfDocument();
@@ -63,8 +68,9 @@ public class PickerDocuments extends DocumentsProvider {
 
     private void addDocument(MatrixCursor cursor, String id) {
         boolean directory = id.equals("books") || id.equals("shelf");
-        File file = id.equals("pdf") ? pdf : fixture;
+        File file = documentFile(id);
         String name = id.equals("books") ? "CHM picker test" : id.equals("shelf") ? "電子書" : file.getName();
+        if (file == externalChm) name = "規則";
         cursor.newRow().add(Document.COLUMN_DOCUMENT_ID, id).add(Document.COLUMN_DISPLAY_NAME, name)
                 .add(Document.COLUMN_MIME_TYPE, directory ? Document.MIME_TYPE_DIR : id.equals("pdf") ? "application/pdf" : TYPE)
                 .add(Document.COLUMN_FLAGS, 0).add(Document.COLUMN_SIZE, directory ? null : file.length());
@@ -87,6 +93,11 @@ public class PickerDocuments extends DocumentsProvider {
 
     @Override public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal)
             throws FileNotFoundException {
-        return ParcelFileDescriptor.open(id.equals("pdf") ? pdf : fixture, ParcelFileDescriptor.MODE_READ_ONLY);
+        return ParcelFileDescriptor.open(documentFile(id), ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    private File documentFile(String id) {
+        if (id.endsWith(".ChM")) return externalChm;
+        return id.equals("pdf") ? pdf : fixture;
     }
 }
