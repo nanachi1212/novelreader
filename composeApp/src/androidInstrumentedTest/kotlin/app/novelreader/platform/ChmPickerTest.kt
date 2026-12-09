@@ -92,7 +92,22 @@ class ChmPickerTest {
     }
 
     @Test fun selectChmWithUnrecognizedMimeFromSystemPicker() =
-        openDocument("PickerSample.chm", "歡迎光臨正文", folder = false)
+        openDocument("PickerSample.chm", "歡迎光臨正文", folder = false) { scenario ->
+            val frame = Rect()
+            scenario.onActivity { it.window.decorView.getWindowVisibleDisplayFrame(frame) }
+            tap(frame.centerX(), frame.centerY())
+            val back = find("reader title bar") { it.contentDescription?.toString() == "返回書架" }
+            val title = Rect().also(back::getBoundsInScreen)
+            assertTrue("Title bar overlaps system status bar: $title, frame $frame", title.top >= frame.top)
+            for (label in listOf("目錄", "上一章", "下一章", "書籤", "搜尋", "Aa")) {
+                val button = find(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
+                val bounds = Rect().also(button::getBoundsInScreen)
+                assertTrue("$label outside upper toolbar: $bounds, title $title, frame $frame",
+                    frame.contains(bounds) && bounds.top >= title.bottom && bounds.bottom < frame.centerY())
+            }
+            tap(find("bookmark button") { it.text?.toString() == "書籤" })
+            find("bookmarks opened by touch") { it.text?.toString() == "加入目前位置" }
+        }
 
     @Test fun selectPdfFromSystemPicker() =
         openDocument("ReadablePdf.pdf", "Readable PDF page", folder = false)
@@ -103,7 +118,10 @@ class ChmPickerTest {
     @Test fun selectPdfInsideReaderAfterFolderGrant() =
         openDocument("ReadablePdf.pdf", "Readable PDF page", folder = true)
 
-    private fun openDocument(name: String, expected: String, folder: Boolean) {
+    private fun openDocument(
+        name: String, expected: String, folder: Boolean,
+        afterOpen: (ActivityScenario<MainActivity>) -> Unit = {},
+    ) {
         if (Build.VERSION.SDK_INT >= 33) device.grantRuntimePermission(
             "app.novelreader", Manifest.permission.POST_NOTIFICATIONS)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -161,6 +179,7 @@ class ChmPickerTest {
             find("decoded first page") {
                 it.packageName == "app.novelreader" && it.text?.contains(expected) == true
             }
+            afterOpen(scenario)
         }
     }
 }

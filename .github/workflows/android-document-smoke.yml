@@ -24,4 +24,7 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
-          script: ./gradlew :composeApp:connectedDebugAndroidTest
+          script: |
+            adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
+            adb shell cmd overlay list | grep -F '[x] com.android.internal.systemui.navbar.threebutton'
+            ./gradlew :composeApp:connectedDebugAndroidTest

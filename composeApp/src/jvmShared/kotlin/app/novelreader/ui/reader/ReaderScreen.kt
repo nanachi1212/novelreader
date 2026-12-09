@@ -7,6 +7,12 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -651,188 +657,194 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
                 }
             }
 
-            // 頂部 chrome
-            if (chromeVisible && ch != null) {
-                Surface(
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 3.dp,
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { state.backToShelf() }) {
-                            Icon(vectorResource(Res.drawable.icon_arrow_back), contentDescription = "返回書架")
+            if (ch != null && (chromeVisible || ttsActive)) {
+                val chromeLayout = if (state.platform.isDesktop) Modifier.fillMaxSize() else
+                    Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                Column(Modifier.align(Alignment.TopCenter).then(chromeLayout)) {
+                    if (chromeVisible) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            tonalElevation = 3.dp,
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(onClick = { state.backToShelf() }) {
+                                    Icon(vectorResource(Res.drawable.icon_arrow_back), contentDescription = "返回書架")
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        meta.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        ch.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (!state.platform.isDesktop && meta.format in setOf(
+                                    app.novelreader.core.model.BookFormat.TXT, app.novelreader.core.model.BookFormat.CHM, app.novelreader.core.model.BookFormat.MARKDOWN)) {
+                                    TextButton(onClick = { showEncodingDialog = true }) { Text("編碼") }
+                                }
+                                if (!state.platform.isDesktop && meta.format in setOf(
+                                    app.novelreader.core.model.BookFormat.PDF, app.novelreader.core.model.BookFormat.CHM,
+                                    app.novelreader.core.model.BookFormat.MARKDOWN)) {
+                                    TextButton(onClick = { showOriginal = true }) { Text("原頁") }
+                                }
+                                Text(
+                                    "${ch.index + 1} / ${ld?.chapters?.size ?: 0}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(end = 12.dp),
+                                )
+                            }
                         }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                meta.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                            )
-                            Text(
-                                ch.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                        if (!state.platform.isDesktop && meta.format in setOf(
-                            app.novelreader.core.model.BookFormat.TXT, app.novelreader.core.model.BookFormat.CHM, app.novelreader.core.model.BookFormat.MARKDOWN)) {
-                            TextButton(onClick = { showEncodingDialog = true }) { Text("編碼") }
-                        }
-                        if (!state.platform.isDesktop && meta.format in setOf(
-                            app.novelreader.core.model.BookFormat.PDF, app.novelreader.core.model.BookFormat.CHM,
-                            app.novelreader.core.model.BookFormat.MARKDOWN)) {
-                            TextButton(onClick = { showOriginal = true }) { Text("原頁") }
-                        }
-                        Text(
-                            "${ch.index + 1} / ${ld?.chapters?.size ?: 0}",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(end = 12.dp),
-                        )
                     }
-                }
-            }
 
-            // 朗讀控制列（朗讀模式時取代底部 chrome）
-            if (ttsActive && ch != null) {
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 3.dp,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(onClick = { stopTts() }) { Text("停止") }
-                        IconButton(
-                            onClick = { startTtsAt(ttsParagraph - 1) },
-                            enabled = ttsParagraph > 0,
+                    if (state.platform.isDesktop) Spacer(Modifier.weight(1f))
+                    if (ttsActive) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            tonalElevation = 3.dp,
                         ) {
-                            Icon(vectorResource(Res.drawable.icon_arrow_left), contentDescription = "上一段")
-                        }
-                        TextButton(onClick = { if (ttsPlaying) pauseTts() else startTtsAt(ttsParagraph) }) {
-                            Text(if (ttsPlaying) "暫停" else "繼續")
-                        }
-                        IconButton(
-                            onClick = { startTtsAt(ttsParagraph + 1) },
-                            enabled = ttsParagraph < ch.paragraphs.lastIndex,
-                        ) {
-                            Icon(vectorResource(Res.drawable.icon_arrow_right), contentDescription = "下一段")
-                        }
-                        fun adjustRate(delta: Float) {
-                            val next = ((state.settings.ttsRate + delta) * 10).roundToInt() / 10f
-                            val clamped = next.coerceIn(0.5f, 4f)
-                            state.updateSettings { it.copy(ttsRate = clamped) }
-                            ttsController?.rate = clamped
-                            if (ttsPlaying) startTtsAt(ttsParagraph)
-                        }
-                        TextButton(onClick = { adjustRate(-0.1f) }, enabled = state.settings.ttsRate > 0.5f) {
-                            Text("−")
-                        }
-                        Text(
-                            "%.1fx".format(state.settings.ttsRate),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                        TextButton(onClick = { adjustRate(+0.1f) }, enabled = state.settings.ttsRate < 4f) {
-                            Text("＋")
-                        }
-                        if (state.platform.isDesktop) {
-                            Box {
-                                TextButton(onClick = { showTtsVoiceMenu = true }) { Text("語音") }
-                                DropdownMenu(
-                                    expanded = showTtsVoiceMenu,
-                                    onDismissRequest = { showTtsVoiceMenu = false },
+                            FlowRow(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(onClick = { stopTts() }) { Text("停止") }
+                                IconButton(
+                                    onClick = { startTtsAt(ttsParagraph - 1) },
+                                    enabled = ttsParagraph > 0,
                                 ) {
-                                    (ttsVoices ?: emptyList()).forEach { v ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                val selected = v.id == state.settings.ttsVoiceId
-                                                Text(
-                                                    (if (selected) "✓ " else "") + "${v.label}（${v.language}）",
-                                                    maxLines = 1,
+                                    Icon(vectorResource(Res.drawable.icon_arrow_left), contentDescription = "上一段")
+                                }
+                                TextButton(onClick = { if (ttsPlaying) pauseTts() else startTtsAt(ttsParagraph) }) {
+                                    Text(if (ttsPlaying) "暫停" else "繼續")
+                                }
+                                IconButton(
+                                    onClick = { startTtsAt(ttsParagraph + 1) },
+                                    enabled = ttsParagraph < ch.paragraphs.lastIndex,
+                                ) {
+                                    Icon(vectorResource(Res.drawable.icon_arrow_right), contentDescription = "下一段")
+                                }
+                                fun adjustRate(delta: Float) {
+                                    val next = ((state.settings.ttsRate + delta) * 10).roundToInt() / 10f
+                                    val clamped = next.coerceIn(0.5f, 4f)
+                                    state.updateSettings { it.copy(ttsRate = clamped) }
+                                    ttsController?.rate = clamped
+                                    if (ttsPlaying) startTtsAt(ttsParagraph)
+                                }
+                                TextButton(onClick = { adjustRate(-0.1f) }, enabled = state.settings.ttsRate > 0.5f) {
+                                    Text("−")
+                                }
+                                Text(
+                                    "%.1fx".format(state.settings.ttsRate),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                TextButton(onClick = { adjustRate(+0.1f) }, enabled = state.settings.ttsRate < 4f) {
+                                    Text("＋")
+                                }
+                                if (state.platform.isDesktop) {
+                                    Box {
+                                        TextButton(onClick = { showTtsVoiceMenu = true }) { Text("語音") }
+                                        DropdownMenu(
+                                            expanded = showTtsVoiceMenu,
+                                            onDismissRequest = { showTtsVoiceMenu = false },
+                                        ) {
+                                            (ttsVoices ?: emptyList()).forEach { v ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        val selected = v.id == state.settings.ttsVoiceId
+                                                        Text(
+                                                            (if (selected) "✓ " else "") + "${v.label}（${v.language}）",
+                                                            maxLines = 1,
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showTtsVoiceMenu = false
+                                                        state.updateSettings { it.copy(ttsVoiceId = v.id) }
+                                                        ttsController?.voiceId = v.id
+                                                        if (ttsPlaying) startTtsAt(ttsParagraph)
+                                                    },
                                                 )
-                                            },
-                                            onClick = {
-                                                showTtsVoiceMenu = false
-                                                state.updateSettings { it.copy(ttsVoiceId = v.id) }
-                                                ttsController?.voiceId = v.id
-                                                if (ttsPlaying) startTtsAt(ttsParagraph)
-                                            },
-                                        )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // 底部 chrome
-            if (chromeVisible && !ttsActive && ch != null && ld != null) {
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 3.dp,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(vectorResource(Res.drawable.icon_list), contentDescription = "目錄")
-                        }
-                        IconButton(
-                            onClick = { openChapter(ch.index - 1) },
-                            enabled = ch.index > 0,
+                    if (chromeVisible && !ttsActive && ld != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            tonalElevation = 3.dp,
                         ) {
-                            Icon(vectorResource(Res.drawable.icon_arrow_left), contentDescription = "上一章")
-                        }
-                        IconButton(
-                            onClick = { openChapter(ch.index + 1) },
-                            enabled = ch.index < ld.chapters.lastIndex,
-                        ) {
-                            Icon(vectorResource(Res.drawable.icon_arrow_right), contentDescription = "下一章")
-                        }
-                        TextButton(onClick = { showBookmarksSheet = true }) {
-                            Text("書籤")
-                        }
-                        if (ttsEngine != null) {
-                            TextButton(onClick = { enterTts() }) {
-                                Text("朗讀")
-                            }
-                        }
-                        IconButton(onClick = { showSearchOverlay = true }) {
-                            Icon(vectorResource(Res.drawable.icon_search), contentDescription = "搜尋")
-                        }
-                        TextButton(onClick = { showSettingsSheet = true }) {
-                            Text("Aa", style = MaterialTheme.typography.titleMedium)
-                        }
-                        if (state.platform.isDesktop) {
-                            Box {
-                                IconButton(onClick = { showMoreMenu = true }) {
-                                    Icon(vectorResource(Res.drawable.icon_more_vert), contentDescription = "更多")
+                            FlowRow(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                    Icon(vectorResource(Res.drawable.icon_list), contentDescription = "目錄")
                                 }
-                                DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (settings.s2tEnabled) "顯示原文（簡體）" else "轉換為繁體") },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            state.updateSettings { it.copy(s2tEnabled = !it.s2tEnabled) }
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("編碼設定") },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            showEncodingDialog = true
-                                        },
-                                    )
+                                IconButton(
+                                    onClick = { openChapter(ch.index - 1) },
+                                    enabled = ch.index > 0,
+                                ) {
+                                    Icon(vectorResource(Res.drawable.icon_arrow_left), contentDescription = "上一章")
+                                }
+                                IconButton(
+                                    onClick = { openChapter(ch.index + 1) },
+                                    enabled = ch.index < ld.chapters.lastIndex,
+                                ) {
+                                    Icon(vectorResource(Res.drawable.icon_arrow_right), contentDescription = "下一章")
+                                }
+                                TextButton(onClick = { showBookmarksSheet = true }) {
+                                    Text("書籤")
+                                }
+                                if (ttsEngine != null) {
+                                    TextButton(onClick = { enterTts() }) {
+                                        Text("朗讀")
+                                    }
+                                }
+                                IconButton(onClick = { showSearchOverlay = true }) {
+                                    Icon(vectorResource(Res.drawable.icon_search), contentDescription = "搜尋")
+                                }
+                                TextButton(onClick = { showSettingsSheet = true }) {
+                                    Text("Aa", style = MaterialTheme.typography.titleMedium)
+                                }
+                                if (state.platform.isDesktop) {
+                                    Box {
+                                        IconButton(onClick = { showMoreMenu = true }) {
+                                            Icon(vectorResource(Res.drawable.icon_more_vert), contentDescription = "更多")
+                                        }
+                                        DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text(if (settings.s2tEnabled) "顯示原文（簡體）" else "轉換為繁體") },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    state.updateSettings { it.copy(s2tEnabled = !it.s2tEnabled) }
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("編碼設定") },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    showEncodingDialog = true
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
