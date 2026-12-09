@@ -48,6 +48,7 @@ class ChmPickerTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(
             device.executeShellCommand("input tap $x $y")
         ).use { it.readBytes() }
+        device.waitForIdle(400, 10000)
     }
 
     @Test fun externalChmAppearsInChooserAndOpensChineseBody() {
@@ -125,13 +126,25 @@ class ChmPickerTest {
                     (it.text?.toString() in listOf(name, "電子書", "CHM picker test") ||
                         it.className == "android.widget.ImageButton" && it.isClickable)
             }
-            val current = device.rootInActiveWindow?.let { nodes(it).mapNotNull { n -> n.text?.toString() }.toList() }.orEmpty()
+            val current = device.rootInActiveWindow?.let { root ->
+                nodes(root).filter { it.isVisibleToUser }.mapNotNull { it.text?.toString() }.toList()
+            }.orEmpty()
             if (name !in current) {
                 if ("電子書" !in current) {
                     if ("CHM picker test" !in current) tap(entry)
                     tap(find("test provider") { it.text?.toString() == "CHM picker test" })
                 }
                 tap(find("ebook directory") { it.text?.toString() == "電子書" })
+            }
+            // The new DocumentsUI can briefly show the previous provider's rows while
+            // switching roots. Use the settled file list to confirm folder navigation.
+            if (!folder) {
+                val listing = find("sample file or its directory") {
+                    it.packageName.toString().endsWith(".documentsui") &&
+                        (it.text?.toString() == name || (it.text?.toString() == "電子書" &&
+                            it.viewIdResourceName?.endsWith("/title") == true))
+                }
+                if (listing.text?.toString() != name) tap(listing)
             }
             if (folder) {
                 tap(find("use this folder") { it.text?.toString().equals("Use this folder", true) })
