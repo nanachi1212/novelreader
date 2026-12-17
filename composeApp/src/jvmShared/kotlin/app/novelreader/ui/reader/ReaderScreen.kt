@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -62,10 +64,12 @@ import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -82,26 +86,44 @@ import app.novelreader.core.convert.ChineseConvert
 import app.novelreader.core.model.BookMeta
 import app.novelreader.core.model.SyncRecord
 import app.novelreader.core.model.ReadingDirection
+import app.novelreader.core.model.ReadingMode
 import app.novelreader.reader.ChapterLoader
 import app.novelreader.tts.TtsCommand
 import app.novelreader.ui.AppState
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+private data class ReadingPosition(val chapterIndex: Int, val paragraphIndex: Int) {
+    val key: Long get() = (chapterIndex.toLong() shl 32) or paragraphIndex.toLong()
+
+    companion object {
+        fun fromKey(key: Any?): ReadingPosition? = (key as? Long)?.let {
+            ReadingPosition((it shr 32).toInt(), it.toInt())
+        }
+    }
+}
 
 @OptIn(FlowPreview::class)
 @Composable
 fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val settings = state.settings
+    val continuous = settings.readingMode == ReadingMode.CONTINUOUS &&
+        settings.readingDirection == ReadingDirection.VERTICAL
+    val keyboardStep = with(LocalDensity.current) { (settings.fontSizeSp * settings.lineHeightMult * 3).sp.toPx() }
 
     var loader by remember { mutableStateOf<ChapterLoader?>(null) }
     var record by remember { mutableStateOf<SyncRecord?>(null) }
     var chapter by remember { mutableStateOf<ChapterLoader.Chapter?>(null) }
+    var chapterWindow by remember { mutableStateOf<List<ChapterLoader.Chapter>>(emptyList()) }
+    var displayedConversion by remember { mutableStateOf(settings.s2tEnabled) }
     var pendingScrollTo by remember { mutableStateOf<Int?>(null) }
     var chapterLoadTick by remember { mutableStateOf(0) }
     var chromeVisible by remember { mutableStateOf(false) }
@@ -111,7 +133,7 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
     var showBookmarksSheet by remember { mutableStateOf(false) }
     var showSearchOverlay by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
-    var highlightParagraph by remember { mutableStateOf<Int?>(null) }
+    var highlightPosition by remember { mutableStateOf<ReadingPosition?>(null) }
     var chapterJumpText by remember(meta.fingerprint) { mutableStateOf("") }
     var chapterSliderValue by remember(meta.fingerprint) { mutableStateOf(0f) }
     var autoAdvanceArmed by remember { mutableStateOf(false) }
@@ -137,25 +159,53 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
         state.platform.resolveFontFamily(settings.fontId)
     }
 
-    fun updateProgress(chapterIndex: Int, paragraphIndex: Int) {
-        val ld = loader ?: return
-        val rec = record ?: return
-        val entry = ld.chapters.getOrNull(chapterIndex) ?: return
-        val paraCount = chapter?.paragraphs?.size ?: 1
-        val fraction = if (paraCount <= 0) 0f else paragraphIndex.toFloat() / paraCount
+    fun chaptersInList(): List<ChapterLoader.Chapter> =
+        if (continuous && chapterWindow.isNotEmpty()) chapterWindow else listOfNotNull(chapter)
+
+    fun visiblePosition(): ReadingPosition? = ReadingPosition.fromKey(
+        listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == listState.firstVisibleItemIndex }?.key,
+    )
+
+    fun listItemIndex(position: ReadingPosition): Int? {
+        var offset = 0
+        for (loaded in chaptersInList()) {
+            val count = loaded.paragraphs.size.coerceAtLeast(1)
+            if (loaded.index == position.chapterIndex) {
+                val paragraph = if (continuous) position.paragraphIndex.coerceIn(0, count - 1)
+                else position.paragraphIndex.coerceIn(0, count)
+                return offset + paragraph
+            }
+            offset += count
+        }
+        return null
+    }
+
+    fun progressAt(chapterIndex: Int, paragraphIndex: Int): SyncRecord? {
+        val ld = loader ?: return null
+        val rec = record ?: return null
+        val entry = ld.chapters.getOrNull(chapterIndex) ?: return null
+        val paraCount = chaptersInList().firstOrNull { it.index == chapterIndex }?.paragraphs?.size ?: return null
+        val paragraph = paragraphIndex.coerceIn(0, paraCount)
+        if (rec.progress.chapterIndex == chapterIndex && rec.progress.paragraphIndex == paragraph) return rec
+        val fraction = if (paraCount == 0) 0f else paragraph.toFloat() / paraCount
         val totalBytes = meta.totalBytes.coerceAtLeast(1)
         val percent =
             ((entry.byteStart + fraction * (entry.byteEnd - entry.byteStart)) / totalBytes)
                 .toFloat().coerceIn(0f, 1f)
-        val updated = rec.copy(
+        return rec.copy(
             progress = rec.progress.copy(
                 chapterIndex = chapterIndex,
-                paragraphIndex = paragraphIndex,
+                paragraphIndex = paragraph,
                 percent = percent,
                 updatedAt = System.currentTimeMillis(),
                 deviceId = settings.deviceId,
             )
         )
+    }
+
+    fun updateProgress(chapterIndex: Int, paragraphIndex: Int) {
+        val updated = progressAt(chapterIndex, paragraphIndex) ?: return
+        if (updated === record) return
         record = updated
         state.scope.launch { state.stores.saveBookData(meta.fingerprint, updated) }
         state.syncManager.scheduleFlush(meta.fingerprint, updated, state.scope)
@@ -184,6 +234,7 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
         val target = index.coerceIn(0, ld.chapters.lastIndex)
         return scope.launch {
             val loaded = ld.load(target)
+            if (!continuous || chapterWindow.none { it.index == target }) chapterWindow = listOf(loaded)
             chapter = loaded
             autoAdvanceArmed = false
             val scrollTarget = if (toEnd) loaded.paragraphs.size else paragraph
@@ -191,20 +242,27 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
             chapterLoadTick++
             updateProgress(target, scrollTarget)
             if (highlight) {
-                highlightParagraph = paragraph
-                scope.launch { delay(1600); highlightParagraph = null }
+                val position = ReadingPosition(target, paragraph)
+                highlightPosition = position
+                scope.launch {
+                    delay(1600)
+                    if (highlightPosition == position) highlightPosition = null
+                }
             }
-            // 預載相鄰章節
-            if (target + 1 <= ld.chapters.lastIndex) scope.launch { ld.load(target + 1) }
-            if (target - 1 >= 0) scope.launch { ld.load(target - 1) }
+            if (!continuous) {
+                if (target < ld.chapters.lastIndex) scope.launch { ld.load(target + 1) }
+                if (target > 0) scope.launch { ld.load(target - 1) }
+            }
         }
     }
 
     /** 從 [index] 段開始朗讀（也用於暫停後繼續、跳段、改語速/語音後重唸） */
-    fun startTtsAt(index: Int) {
+    fun startTtsAt(index: Int, readingChapter: ChapterLoader.Chapter? = chapter) {
         val ctrl = ttsController ?: return
-        val paragraphs = chapter?.paragraphs ?: return
+        val current = readingChapter ?: return
+        val paragraphs = current.paragraphs
         if (paragraphs.isEmpty()) return
+        chapter = current
         ctrl.rate = state.settings.ttsRate
         ctrl.voiceId = state.settings.ttsVoiceId
         ttsActive = true
@@ -214,13 +272,15 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
             startIndex = index,
             onParagraph = { i ->
                 ttsParagraph = i
+                val position = ReadingPosition(current.index, i)
                 val layout = listState.layoutInfo
-                val item = layout.visibleItemsInfo.firstOrNull { it.index == i }
+                val item = layout.visibleItemsInfo.firstOrNull { it.key == position.key }
                 val fullyVisible = item != null &&
                     item.offset >= layout.viewportStartOffset &&
                     item.offset + item.size <= layout.viewportEndOffset
                 if (!fullyVisible) {
-                    scope.launch { listState.animateScrollToItem(i) }
+                    val target = listItemIndex(position)
+                    if (target != null) scope.launch { listState.animateScrollToItem(target) }
                 }
             },
             onChapterDone = {
@@ -268,7 +328,9 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
                 showTtsUnavailable = true
             } else {
                 chromeVisible = false
-                startTtsAt(listState.firstVisibleItemIndex)
+                val position = visiblePosition()
+                val current = chaptersInList().firstOrNull { it.index == position?.chapterIndex }
+                startTtsAt(position?.paragraphIndex ?: 0, current ?: chapter)
             }
         }
     }
@@ -300,6 +362,10 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
 
     /** 翻到頁尾／頁首時自動接下一章／上一章（上一章從章末開始，銜接翻頁方向） */
     fun pageForward(viewport: Float) {
+        if (continuous) {
+            scope.launch { listState.animateScrollBy(viewport * 0.9f) }
+            return
+        }
         val ldNow = loader
         val chNow = chapter
         if (isAtChapterTurnPoint() && ldNow != null && chNow != null && chNow.index < ldNow.chapters.lastIndex) {
@@ -317,6 +383,10 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
     }
 
     fun pageBackward(viewport: Float) {
+        if (continuous) {
+            scope.launch { listState.animateScrollBy(-viewport * 0.9f) }
+            return
+        }
         val chNow = chapter
         val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         if (atTop && chNow != null && chNow.index > 0) {
@@ -354,26 +424,42 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
         record = rec
         if (chapters.isNotEmpty()) {
             val idx = rec.progress.chapterIndex.coerceIn(0, chapters.lastIndex)
-            chapter = ld.load(idx)
+            val loaded = ld.load(idx)
+            chapter = loaded
+            chapterWindow = listOf(loaded)
             pendingScrollTo = rec.progress.paragraphIndex
             chapterLoadTick++
         }
     }
 
-    // 簡繁切換：清快取、重載目前章節（段落數不變，捲動位置不受影響）
-    LaunchedEffect(settings.s2tEnabled, loader) {
+    // 簡繁切換：以相同的段落 key 替換文字，保留捲動位置。
+    LaunchedEffect(settings.s2tEnabled, loader, chapterLoadTick) {
         val ld = loader ?: return@LaunchedEffect
+        if (displayedConversion == settings.s2tEnabled) return@LaunchedEffect
         ld.transform = if (settings.s2tEnabled) { s -> ChineseConvert.toTraditional(s) } else null
         ld.clearCache()
         val ch = chapter ?: return@LaunchedEffect
-        chapter = ld.load(ch.index)
+        chapterWindow = chapterWindow.map { ld.load(it.index) }
+        chapter = chapterWindow.firstOrNull { it.index == ch.index } ?: ld.load(ch.index)
+        displayedConversion = settings.s2tEnabled
     }
 
     // 章節載入後還原捲動位置；朗讀跨章時從第一段續唸
     LaunchedEffect(chapterLoadTick) {
         val target = pendingScrollTo ?: return@LaunchedEffect
         val ch = chapter ?: return@LaunchedEffect
-        listState.scrollToItem(target.coerceIn(0, ch.paragraphs.size))
+        val index = listItemIndex(ReadingPosition(ch.index, target)) ?: return@LaunchedEffect
+        listState.scrollToItem(index)
+        if (continuous) {
+            val ld = loader ?: return@LaunchedEffect
+            // 章末後方內容還未載入時，LazyColumn 會把指定位置往前挪來填滿視窗。
+            while (listState.firstVisibleItemIndex < index && chapterWindow.last().index < ld.chapters.lastIndex) {
+                chapterWindow = chapterWindow + ld.load(chapterWindow.last().index + 1)
+                val count = chapterWindow.sumOf { it.paragraphs.size.coerceAtLeast(1) }
+                snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it >= count }
+                listState.scrollToItem(index)
+            }
+        }
         pendingScrollTo = null
         focusRequester.requestFocus()
         if (ttsResumeOnLoad) {
@@ -382,13 +468,37 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
         }
     }
 
-    // 使用者捲到「下一章」提示露出時自動接下一章；短章初次載入不會自己跳走。
-    LaunchedEffect(loader, chapter?.index) {
+    // 預載可見章節前後各一章，靠穩定段落 key 在加入或移除章節後維持視窗位置。
+    LaunchedEffect(loader, continuous, ttsActive, displayedConversion, settings.s2tEnabled, chapterLoadTick) {
+        val ld = loader ?: return@LaunchedEffect
+        if (!continuous || ttsActive || displayedConversion != settings.s2tEnabled) return@LaunchedEffect
+        snapshotFlow {
+            if (pendingScrollTo != null) return@snapshotFlow null
+            val first = visiblePosition()?.chapterIndex ?: return@snapshotFlow null
+            val last = ReadingPosition.fromKey(listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key)
+                ?.chapterIndex ?: first
+            first..last
+        }.collectLatest { visible ->
+            if (visible == null) return@collectLatest
+            val loaded = chapterWindow.associateBy { it.index }
+            chapter = loaded[visible.first] ?: return@collectLatest
+            val wanted = (visible.first - 1).coerceAtLeast(0)..(visible.last + 1).coerceAtMost(ld.chapters.lastIndex)
+            if (chapterWindow.firstOrNull()?.index != wanted.first ||
+                chapterWindow.lastOrNull()?.index != wanted.last) {
+                chapterWindow = wanted.map { loaded[it] ?: ld.load(it) }
+            }
+        }
+    }
+
+    // 分頁／橫向模式維持原本的章尾翻頁行為。
+    LaunchedEffect(loader, chapter?.index, continuous) {
+        if (continuous) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }
             .collect { if (it) autoAdvanceArmed = true }
     }
 
-    LaunchedEffect(loader, chapter?.index) {
+    LaunchedEffect(loader, chapter?.index, continuous) {
+        if (continuous) return@LaunchedEffect
         snapshotFlow { !ttsActive && autoAdvanceArmed && isAtChapterTurnPoint() }
             .distinctUntilChanged()
             .debounce(200)
@@ -402,30 +512,35 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
     }
 
     // 捲動位置 → 進度（1 秒防抖）
-    LaunchedEffect(loader) {
-        snapshotFlow { listState.firstVisibleItemIndex }
+    LaunchedEffect(loader, continuous) {
+        snapshotFlow { if (pendingScrollTo == null) visiblePosition() else null }
             .debounce(1000)
-            .collect { para ->
-                val ch = chapter ?: return@collect
-                if (pendingScrollTo == null) {
-                    updateProgress(ch.index, para.coerceIn(0, ch.paragraphs.size))
-                }
+            .collect { position ->
+                if (position != null) updateProgress(position.chapterIndex, position.paragraphIndex)
             }
     }
+
+    val latestProgress by rememberUpdatedState(newValue = {
+        val position = if (pendingScrollTo == null) visiblePosition() else null
+        position?.let { progressAt(it.chapterIndex, it.paragraphIndex) } ?: record
+    })
+    val turnByVolumeKey by rememberUpdatedState<(Boolean) -> Boolean>(newValue = { forward ->
+        val viewport = viewportLength()
+        if (viewport <= 0f) false else {
+            if (forward) pageForward(viewport) else pageBackward(viewport)
+            true
+        }
+    })
 
     // 進出畫面：保持螢幕常亮、註冊立即保存 hook（關窗/退出時同步 flush，不等 30 秒防抖）
     DisposableEffect(meta.fingerprint) {
         state.platform.keepScreenOn(true)
-        state.platform.setVolumeKeyHandler { forward ->
-            val viewport = viewportLength()
-            if (viewport <= 0f) false else {
-                // Android 音量上鍵翻前頁、下鍵翻後頁。
-                if (forward) pageForward(viewport) else pageBackward(viewport)
-                true
-            }
-        }
+        state.platform.setVolumeKeyHandler { turnByVolumeKey(it) }
         state.readerFlush = {
-            record?.let { state.stores.saveBookData(meta.fingerprint, it) }
+            latestProgress()?.let {
+                state.stores.saveBookData(meta.fingerprint, it)
+                state.syncManager.scheduleFlush(meta.fingerprint, it, state.scope)
+            }
             state.syncManager.flush(meta.fingerprint)
         }
         onDispose {
@@ -434,10 +549,11 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
             ttsEngine?.updateSession(active = false, playing = false, title = "") {}
             state.platform.keepScreenOn(false)
             state.readerFlush = null
-            val rec = record
+            val rec = latestProgress()
             if (rec != null) {
                 state.scope.launch {
                     state.stores.saveBookData(meta.fingerprint, rec)
+                    state.syncManager.scheduleFlush(meta.fingerprint, rec, state.scope)
                     state.syncManager.flush(meta.fingerprint)
                 }
             }
@@ -533,16 +649,26 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .focusRequester(focusRequester)
-                .focusTarget()
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     val viewport = viewportLength()
                     when (event.key) {
-                        Key.DirectionRight, Key.DirectionDown, Key.PageDown, Key.Spacebar -> {
+                        Key.DirectionDown, Key.DirectionUp -> {
+                            val forward = event.key == Key.DirectionDown
+                            if (continuous) {
+                                scope.launch { listState.scrollBy(if (forward) keyboardStep else -keyboardStep) }
+                            } else if (forward) pageForward(viewport) else pageBackward(viewport)
+                            true
+                        }
+                        Key.DirectionRight, Key.PageDown -> {
                             pageForward(viewport); true
                         }
-                        Key.DirectionLeft, Key.DirectionUp, Key.PageUp -> {
+                        Key.DirectionLeft, Key.PageUp -> {
                             pageBackward(viewport); true
+                        }
+                        Key.Spacebar -> {
+                            if (event.isShiftPressed) pageBackward(viewport) else pageForward(viewport)
+                            true
                         }
                         Key.Escape -> {
                             state.backToShelf(); true
@@ -553,13 +679,14 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
                         else -> false
                     }
                 }
-                .pointerInput(Unit) {
+                .focusTarget()
+                .pointerInput(continuous, settings.readingDirection, settings.touchPageZones) {
                     detectTapGestures { offset ->
                         if (state.platform.isDesktop) chromeVisible = !chromeVisible
                         else handleTouchZone(offset.x, offset.y, size.width.toFloat(), size.height.toFloat())
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(continuous, settings.readingDirection) {
                     var drag = 0f
                     detectHorizontalDragGestures(
                         onDragStart = { drag = 0f },
@@ -588,18 +715,24 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
                 val textMaxWidth = (settings.fontSizeSp * 52).dp
                 val paragraphSpacing = (settings.fontSizeSp * 1.3f).dp
 
+                val displayedChapters = chaptersInList()
+                val lastDisplayed = displayedChapters.last()
                 val itemsContent: LazyListScope.() -> Unit = {
-                        items(ch.paragraphs.size) { i ->
-                            val highlighted = highlightParagraph == i || (ttsActive && ttsParagraph == i)
+                    for (section in displayedChapters) {
+                        val count = section.paragraphs.size.coerceAtLeast(1)
+                        items(count, key = { i -> ReadingPosition(section.index, i).key }) { i ->
+                            val position = ReadingPosition(section.index, i)
+                            val highlighted = highlightPosition == position ||
+                                (ttsActive && ch.index == section.index && ttsParagraph == i)
                             Text(
-                                text = ch.paragraphs[i],
+                                text = section.paragraphs.getOrNull(i) ?: section.title,
                                 style = paragraphStyle,
                                 modifier = Modifier
                                     .widthIn(max = textMaxWidth)
                                     .fillMaxWidth()
                                     .then(state.platform.secondaryClickModifier("從這裡開始朗讀") {
                                         chromeVisible = false
-                                        startTtsAt(i)
+                                        startTtsAt(i, section)
                                     })
                                     .let {
                                         if (highlighted) {
@@ -608,15 +741,18 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
                                     },
                             )
                         }
-                        item {
+                    }
+                    if (!continuous || lastDisplayed.index == ld.chapters.lastIndex) {
+                        val endPosition = ReadingPosition(lastDisplayed.index, lastDisplayed.paragraphs.size.coerceAtLeast(1))
+                        item(key = endPosition.key) {
                             DisableSelection {
                                 Column(
                                     Modifier.fillMaxWidth().padding(vertical = 24.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    if (ch.index < ld.chapters.lastIndex) {
-                                        TextButton(onClick = { openChapter(ch.index + 1) }) {
-                                            Text("下一章：${ld.chapters[ch.index + 1].title}", maxLines = 1)
+                                    if (lastDisplayed.index < ld.chapters.lastIndex) {
+                                        TextButton(onClick = { openChapter(lastDisplayed.index + 1) }) {
+                                            Text("下一章：${ld.chapters[lastDisplayed.index + 1].title}", maxLines = 1)
                                         }
                                     } else {
                                         Text(
@@ -628,12 +764,13 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
                                 }
                             }
                         }
+                    }
                 }
                 SelectionContainer {
                     if (settings.readingDirection == ReadingDirection.HORIZONTAL) {
                         LazyRow(
                             state = listState,
-                            userScrollEnabled = settings.readingMode == app.novelreader.core.model.ReadingMode.CONTINUOUS,
+                            userScrollEnabled = settings.readingMode == ReadingMode.CONTINUOUS,
                             modifier = Modifier.fillMaxSize().padding(
                                 horizontal = settings.marginHorizontalDp.dp,
                                 vertical = settings.marginVerticalDp.dp,
@@ -644,7 +781,7 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
                     } else {
                         LazyColumn(
                             state = listState,
-                            userScrollEnabled = settings.readingMode == app.novelreader.core.model.ReadingMode.CONTINUOUS,
+                            userScrollEnabled = settings.readingMode == ReadingMode.CONTINUOUS,
                             modifier = Modifier.fillMaxSize().padding(
                                 horizontal = settings.marginHorizontalDp.dp,
                                 vertical = settings.marginVerticalDp.dp,
@@ -899,9 +1036,11 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
 
     if (showBookmarksSheet) {
         val rec = record
-        val curChapter = ch?.index ?: 0
-        val curParagraph = listState.firstVisibleItemIndex
-        val curExcerpt = ch?.paragraphs?.getOrNull(curParagraph) ?: ch?.title.orEmpty()
+        val position = visiblePosition()
+        val current = chaptersInList().firstOrNull { it.index == position?.chapterIndex } ?: ch
+        val curChapter = current?.index ?: 0
+        val curParagraph = (position?.paragraphIndex ?: 0).coerceAtMost(current?.paragraphs?.size ?: 0)
+        val curExcerpt = current?.paragraphs?.getOrNull(curParagraph) ?: current?.title.orEmpty()
         BookmarksSheet(
             bookmarks = rec?.bookmarks?.filterNot { it.deleted } ?: emptyList(),
             deviceId = settings.deviceId,
