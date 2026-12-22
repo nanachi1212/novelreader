@@ -1,10 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <rect x="5" y="7" width="90" height="90" rx="24" fill="#536A57" opacity=".12"/>
-  <rect x="5" y="4" width="90" height="90" rx="24" fill="#8B9D8D"/>
-  <g stroke-linecap="round" stroke-linejoin="round">
-    <path d="M23 29h21q6 0 6 6 0-6 6-6h21v43H57q-7 0-7 6-1-6-8-6H23z" fill="#F9F5ED"/>
-    <path d="M50 36v35" stroke="#D7C9AB" stroke-width="3"/>
-    <path d="M61 29v23l6-5 6 5V29z" fill="#BA9897"/>
-    <path d="M31 42h11m-11 9h11m16 9h11" stroke="#7D6250" stroke-width="3"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7D95A6"/><stop offset="1" stop-color="#4C6274"/></linearGradient></defs>
+  <rect x="18" y="18" width="72" height="72" rx="17" fill="url(#bg)"/>
+  <path fill="#F9F5ED" d="M 53 63 C 46.5 57.5 38 56.5 29 58.5 L 29 74 C 38 72 46.5 73 53 78 Z"/>
+  <path fill="#E6DCC9" d="M 55 63 C 61.5 57.5 70 56.5 79 58.5 L 79 74 C 70 72 61.5 73 55 78 Z"/>
+  <path fill="#EBCDC2" d="M 53 57 C 47 44 53 31 72 26 C 75 42 68 54 53 57 Z"/>
+  <path fill="#A9787C" d="M 50.5 62 C 54 51 59 42 67 33 L 68 34 C 61 43 56.5 52 53 62.5 Z"/>
 </svg>

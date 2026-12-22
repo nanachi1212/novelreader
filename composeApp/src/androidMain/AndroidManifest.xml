@@ -15,6 +15,7 @@
 
     <application
         android:label="輕閱"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
