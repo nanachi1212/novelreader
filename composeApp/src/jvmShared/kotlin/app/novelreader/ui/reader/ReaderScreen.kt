@@ -95,7 +95,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -131,12 +130,13 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showEncodingDialog by remember { mutableStateOf(false) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
+    /** 書籤各章的展開狀態；null 表示還沒動過，用預設（展開目前所在章） */
+    var bookmarkExpandedChapters by remember(meta.fingerprint) { mutableStateOf<Set<Int>?>(null) }
     var showSearchOverlay by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var highlightPosition by remember { mutableStateOf<ReadingPosition?>(null) }
     var chapterJumpText by remember(meta.fingerprint) { mutableStateOf("") }
     var chapterSliderValue by remember(meta.fingerprint) { mutableStateOf(0f) }
-    var autoAdvanceArmed by remember { mutableStateOf(false) }
 
     // ---- 朗讀（TTS）----
     val ttsEngine = state.platform.tts
@@ -236,7 +236,6 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
             val loaded = ld.load(target)
             if (!continuous || chapterWindow.none { it.index == target }) chapterWindow = listOf(loaded)
             chapter = loaded
-            autoAdvanceArmed = false
             val scrollTarget = if (toEnd) loaded.paragraphs.size else paragraph
             pendingScrollTo = scrollTarget
             chapterLoadTick++
@@ -360,7 +359,10 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
         return info.totalItemsCount > 0 && lastVisible.index >= nextChapterItem
     }
 
-    /** 翻到頁尾／頁首時自動接下一章／上一章（上一章從章末開始，銜接翻頁方向） */
+    /**
+     * 已在章末（看得到「下一章」）時再往後翻才換下一章；在章首往前翻接上一章的章末。
+     * 換章只由使用者的翻頁動作觸發，捲到章末不會自己跳章，最後一屏才讀得到。
+     */
     fun pageForward(viewport: Float) {
         if (continuous) {
             scope.launch { listState.animateScrollBy(viewport * 0.9f) }
@@ -371,7 +373,6 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
         if (isAtChapterTurnPoint() && ldNow != null && chNow != null && chNow.index < ldNow.chapters.lastIndex) {
             openChapter(chNow.index + 1)
         } else {
-            autoAdvanceArmed = true
             scope.launch { listState.animateScrollBy(viewport * 0.9f) }
         }
     }
@@ -488,27 +489,6 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
                 chapterWindow = wanted.map { loaded[it] ?: ld.load(it) }
             }
         }
-    }
-
-    // 分頁／橫向模式維持原本的章尾翻頁行為。
-    LaunchedEffect(loader, chapter?.index, continuous) {
-        if (continuous) return@LaunchedEffect
-        snapshotFlow { listState.isScrollInProgress }
-            .collect { if (it) autoAdvanceArmed = true }
-    }
-
-    LaunchedEffect(loader, chapter?.index, continuous) {
-        if (continuous) return@LaunchedEffect
-        snapshotFlow { !ttsActive && autoAdvanceArmed && isAtChapterTurnPoint() }
-            .distinctUntilChanged()
-            .debounce(200)
-            .collect { shouldAdvance ->
-                val ldNow = loader
-                val chNow = chapter
-                if (shouldAdvance && ldNow != null && chNow != null && chNow.index < ldNow.chapters.lastIndex) {
-                    openChapter(chNow.index + 1)
-                }
-            }
     }
 
     // 捲動位置 → 進度（1 秒防抖）
@@ -1043,6 +1023,11 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
         val curExcerpt = current?.paragraphs?.getOrNull(curParagraph) ?: current?.title.orEmpty()
         BookmarksSheet(
             bookmarks = rec?.bookmarks?.filterNot { it.deleted } ?: emptyList(),
+            chapterTitle = { index ->
+                ld?.chapters?.getOrNull(index)?.title?.takeIf { it.isNotBlank() } ?: "第 ${index + 1} 章"
+            },
+            expandedChapters = bookmarkExpandedChapters,
+            onExpandedChaptersChange = { bookmarkExpandedChapters = it },
             deviceId = settings.deviceId,
             canAddCurrent = ch != null,
             currentChapterIndex = curChapter,
@@ -1050,6 +1035,7 @@ fun ReaderScreen(state: AppState, meta: BookMeta, changeEncoding: (String) -> Un
             currentExcerpt = curExcerpt,
             onAddCurrent = { bm ->
                 mutateBookmarks { it + bm.copy(fingerprint = meta.fingerprint) }
+                bookmarkExpandedChapters?.let { bookmarkExpandedChapters = it + bm.chapterIndex }
             },
             onDelete = { bm ->
                 mutateBookmarks { list ->
